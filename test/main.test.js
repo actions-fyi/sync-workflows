@@ -756,3 +756,43 @@ test('auto-merge only takes a merge method', async (t) => {
   const { core } = await run(t, { github: mockGithub(), source: { [`${W}/a.yml`]: 'a\n' }, SYNC_AUTO_MERGE: 'fast-forward' });
   assert.match(core.failed[0], /auto-merge must be empty or one of merge, squash, rebase, not "fast-forward"/);
 });
+
+test('a new pull request carries the labels input, and only labels the repository has', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'v1\n' }, labels: ['workflows', 'bug'] });
+  const { result, core } = await run(t, { github, source: { [`${W}/codeql.yml`]: 'v2\n' }, SYNC_LABELS: 'workflows, nope\nworkflows' });
+  assert.equal(result, 'created');
+  assert.deepEqual(core.failed, []);
+  assert.deepEqual(writes(github), ['createTree', 'createCommit', 'createRef', 'createPull', 'addLabels']);
+  assert.deepEqual(github.pulls[0].labels.map((label) => label.name), ['workflows']);
+  assert.match(core.warnings.join('\n'), /no label nope/);
+});
+
+test('an updated pull request gets only the labels it lacks', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'v1\n' }, labels: ['workflows', 'maintenance'] });
+  await run(t, { github, source: { [`${W}/codeql.yml`]: 'v2\n' }, SYNC_LABELS: 'workflows' });
+  github.calls.length = 0;
+  const { result } = await run(t, { github, source: { [`${W}/codeql.yml`]: 'v3\n' }, SYNC_LABELS: 'workflows,maintenance' });
+  assert.equal(result, 'updated');
+  assert.deepEqual(writes(github), ['createTree', 'createCommit', 'updateRef', 'updatePull', 'addLabels']);
+  assert.deepEqual(github.calls.at(-1).labels, ['maintenance']);
+  github.calls.length = 0;
+  await run(t, { github, source: { [`${W}/codeql.yml`]: 'v4\n' }, SYNC_LABELS: 'workflows,maintenance' });
+  assert.deepEqual(writes(github), ['createTree', 'createCommit', 'updateRef', 'updatePull']);
+});
+
+test('a pull request that can\'t be labeled is still synced, with a warning', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'v1\n' }, labels: ['workflows'] });
+  github.labelError = httpError(403, 'Resource not accessible by integration');
+  const { result, core } = await run(t, { github, source: { [`${W}/codeql.yml`]: 'v2\n' }, SYNC_LABELS: 'workflows' });
+  assert.equal(result, 'created');
+  assert.deepEqual(core.failed, []);
+  assert.match(core.warnings.join('\n'), /Couldn't label #1: Resource not accessible/);
+});
+
+test('a label longer than GitHub allows is a configuration error', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'v1\n' } });
+  const { result, core } = await run(t, { github, source: { [`${W}/codeql.yml`]: 'v2\n' }, SYNC_LABELS: 'x'.repeat(51) });
+  assert.equal(result, 'error');
+  assert.match(core.failed[0], /longer than a label name/);
+  assert.deepEqual(writes(github), []);
+});

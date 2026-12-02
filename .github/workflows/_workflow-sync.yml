@@ -176,7 +176,8 @@ jobs:
           echo "::error::Octo STS granted no token to sync the workflows. Check the trust policy .github/chainguard/workflow-sync.sts.yaml of actions-fyi/.github."
           exit 1
       # The default title starts with a Conventional Commits type, which the org's title check
-      # requires.
+      # requires. Its type, ci, implies no type label, and the org's title-driven label sync skips
+      # pull requests a bot opened, so the pull request carries its topic label from the start.
       - name: Sync Workflows
         uses: $/
         with:
@@ -192,3 +193,4 @@ jobs:
           dry-run: ${{ inputs.dry-run }}
           force: ${{ inputs.force }}
           auto-merge: squash
+          labels: workflows

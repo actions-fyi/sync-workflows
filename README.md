@@ -118,6 +118,7 @@ The token needs contents, pull requests and workflows write on the repository. T
 | `github-token` | `github.token` | Reads the repository, pushes the branch, opens the pull request. |
 | `branch` | `sync/workflows` | The pull request's branch. It belongs to the action. |
 | `title` | `ci: sync workflows from <source-repository>` | The commit subject and pull request title. |
+| `labels` | | Labels the pull request carries, added when it's opened or updated and lacks them. A label the repository doesn't have is skipped. |
 | `exclude` | | Workflow file names, and paths from `files`, never synced or added, separated by newlines or commas. |
 | `files` | | Paths of other files of the source to sync to the same path. |
 | `add` | `false` | Also add the workflows of the source's `.github/workflows`, and the `files`, the repository lacks. |

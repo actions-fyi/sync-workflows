@@ -63,6 +63,13 @@ inputs:
       <source-repository>".
     required: false
     default: ""
+  labels:
+    description: >-
+      Labels the pull request carries, separated by newlines or commas. They are added when the
+      pull request is opened or updated and lacks them, never removed; one the repository doesn't
+      have is skipped with a warning. Choose ones that agree with the title.
+    required: false
+    default: ""
   exclude:
     description: >-
       Workflow file names, and paths from files, that are never synced or added, separated by
@@ -162,6 +169,7 @@ runs:
         SYNC_SOURCE_SHA: ${{ inputs.source-sha }}
         SYNC_BRANCH: ${{ inputs.branch }}
         SYNC_TITLE: ${{ inputs.title }}
+        SYNC_LABELS: ${{ inputs.labels }}
         SYNC_EXCLUDE: ${{ inputs.exclude }}
         SYNC_REMOVE: ${{ inputs.remove }}
         SYNC_FILES: ${{ inputs.files }}

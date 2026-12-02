@@ -37,7 +37,7 @@ function sourceCheckout(t, files) {
 
 // A target repository in memory, behind the parts of Octokit the action uses. `files` maps paths
 // to contents on the default branch. Every write is recorded in `calls`.
-function mockGithub({ files = {}, defaultBranch = 'main' } = {}) {
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [] } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -166,7 +166,7 @@ function mockGithub({ files = {}, defaultBranch = 'main' } = {}) {
         create: async ({ title, body, head, base }) => {
           record('createPull', { title, head, base });
           const number = pulls.length + 1;
-          const pull = { number, node_id: `PR_${number}`, user: { login: BOT }, auto_merge: null, title, body, state: 'open', head: { ref: head }, base: { ref: base }, html_url: `https://github.com/acme/app/pull/${number}` };
+          const pull = { number, node_id: `PR_${number}`, user: { login: BOT }, auto_merge: null, labels: [], title, body, state: 'open', head: { ref: head }, base: { ref: base }, html_url: `https://github.com/acme/app/pull/${number}` };
           pulls.push(pull);
           return { data: pull };
         },
@@ -178,6 +178,18 @@ function mockGithub({ files = {}, defaultBranch = 'main' } = {}) {
         },
       },
       issues: {
+        // The repository's labels are the labels option; an error in github.labelError fails adding.
+        getLabel: async ({ name }) => {
+          if (!labels.includes(name)) throw httpError(404, 'Not Found');
+          return { data: { name } };
+        },
+        addLabels: async ({ issue_number, labels: added }) => {
+          record('addLabels', { number: issue_number, labels: added });
+          if (github.labelError) throw github.labelError;
+          const pull = pulls.find((candidate) => candidate.number === issue_number);
+          pull.labels = [...pull.labels, ...added.map((name) => ({ name }))];
+          return { data: pull.labels };
+        },
         createComment: async ({ issue_number, body }) => {
           record('createComment', { number: issue_number });
           comments.push({ number: issue_number, body });
