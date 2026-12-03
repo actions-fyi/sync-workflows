@@ -33,6 +33,7 @@ uses:
       force: ${{ inputs.force }}
       github-token: ${{ steps.sts.outputs.token }}
       ignore-versions: 'true'
+      labels: workflows
       remove: ${{ env.RETIRED }}
       source-path: source
       source-repository: actions-fyi/.github
