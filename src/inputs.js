@@ -52,6 +52,11 @@ function parseInputs(env) {
       throw new ConfigError(`files lists "${file}", but workflows and workflow templates are synced by file name, not as files.`);
     }
   }
+  const labels = [...new Set(list(env.SYNC_LABELS))];
+  for (const label of labels) {
+    // GitHub's limit for a label name.
+    if (label.length > 50) throw new ConfigError(`labels lists "${label}", which is longer than a label name can be.`);
+  }
   const autoMerge = (env.SYNC_AUTO_MERGE ?? '').trim().toLowerCase();
   if (autoMerge && !MERGE_METHODS.includes(autoMerge)) {
     throw new ConfigError(`auto-merge must be empty or one of ${MERGE_METHODS.join(', ')}, not "${autoMerge}".`);
@@ -62,6 +67,7 @@ function parseInputs(env) {
     sourceSha,
     branch,
     title,
+    labels,
     exclude: new Set(list(env.SYNC_EXCLUDE)),
     remove,
     files,

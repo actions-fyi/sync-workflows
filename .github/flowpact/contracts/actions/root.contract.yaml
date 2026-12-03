@@ -47,6 +47,10 @@ interface:
       required: false
       default: 'true'
       description: "Leave a copy that differs from the source only in whitespace as it is: the spacing inside a line, trailing whitespace and blank lines, but not indentation. For repositories that run a formatter, which would only respace the sync's changes back. Applies to files too."
+    labels:
+      required: false
+      default: ''
+      description: Labels the pull request carries, separated by newlines or commas. They are added when the pull request is opened or updated and lacks them, never removed; one the repository doesn't have is skipped with a warning. Choose ones that agree with the title.
     remove:
       required: false
       default: ''
@@ -101,6 +105,7 @@ consumers:
       - force
       - github-token
       - ignore-versions
+      - labels
       - remove
       - source-path
       - source-repository

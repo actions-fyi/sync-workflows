@@ -202,6 +202,33 @@ async function disableAutoMerge(github, core, pullRequest, reason) {
   core.notice(`Turned off auto-merge for #${pullRequest.number}, because it ${reason}.`);
 }
 
+// Adds the labels input's labels the pull request lacks. The org's title-driven label sync skips
+// pull requests a bot opened, so they carry theirs from the start. Adding a label the repository
+// lacks would create it, so those are skipped with a warning. A failure only warns: the sync is
+// done either way.
+async function labelPullRequest(github, core, repo, pullRequest, labels) {
+  const have = new Set((pullRequest.labels ?? []).map((label) => label.name));
+  const missing = labels.filter((label) => !have.has(label));
+  if (!missing.length) return;
+  try {
+    const add = [];
+    for (const name of missing) {
+      try {
+        await github.rest.issues.getLabel({ ...repo, name });
+        add.push(name);
+      } catch (error) {
+        if (!isStatus(error, 404)) throw error;
+        core.warning(`The repository has no label ${name}, so the pull request doesn't get it.`);
+      }
+    }
+    if (!add.length) return;
+    await github.rest.issues.addLabels({ ...repo, issue_number: pullRequest.number, labels: add });
+    core.info(`Labeled #${pullRequest.number} with ${add.join(', ')}.`);
+  } catch (error) {
+    core.warning(`Couldn't label #${pullRequest.number}: ${error.message}`);
+  }
+}
+
 // What auto-merge the pull request that is left open gets: enabled or unavailable from
 // enableAutoMerge, withheld when it adds something, or empty without the input.
 async function autoMergeFor(github, core, inputs, pullRequest, added) {
@@ -434,6 +461,7 @@ async function sync({ github, context, core, inputs, wait }) {
     result = 'created';
   }
   core.notice(`Pull request #${pullRequest.number} ${result}: ${pullRequest.html_url}`);
+  await labelPullRequest(github, core, repo, pullRequest, inputs.labels);
   const autoMerge = await autoMergeFor(github, core, inputs, pullRequest, added);
   return setOutputs(core, { result, changed, added, removed, pullRequest, autoMerge });
 }
