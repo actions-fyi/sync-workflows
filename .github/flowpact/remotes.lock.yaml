@@ -126,6 +126,13 @@ remotes:
       labels:
         contents: read
         issues: write
+  actions-fyi/shared-workflows/.github/workflows/_metadata-rerun.yml@v5.0.0:
+    sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
+    kind: workflow
+    jobPermissions:
+      rerun:
+        contents: read
+        actions: write
   actions-fyi/shared-workflows/.github/workflows/_pr-metadata.yml@v5.0.0:
     sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
     kind: workflow
@@ -192,6 +199,65 @@ remotes:
       fix:
         contents: read
         id-token: write
+  actions-fyi/shared-workflows/.github/workflows/_title-edit.yml@v5.0.0:
+    sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
+    kind: workflow
+    jobPermissions:
+      relay:
+        contents: read
+  actions-fyi/shared-workflows/.github/workflows/_title-labels.yml@v5.0.0:
+    sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
+    kind: workflow
+    inputs:
+      pull-request:
+        type: string
+        default: ''
+      labels:
+        type: string
+        default: ''
+      title:
+        type: string
+        default: ''
+    jobPermissions:
+      labels:
+        contents: read
+        issues: write
+        pull-requests: write
+  actions-fyi/shared-workflows/.github/workflows/_title-level.yml@v5.0.0:
+    sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
+    kind: workflow
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+      PROMPT_GUARD_CLIENT_ID: {}
+      CF_ACCESS_CLIENT_ID: {}
+      CF_ACCESS_CLIENT_SECRET: {}
+    jobPermissions:
+      resolve:
+        contents: read
+        actions: read
+        pull-requests: read
+      collect:
+        contents: read
+        actions: read
+        pull-requests: read
+      guard:
+        id-token: write
+        issues: write
+        pull-requests: write
+      pick:
+        contents: read
+        pull-requests: read
+      apply:
+        contents: read
+        pull-requests: write
+      rerun:
+        contents: read
+        actions: write
+      labels:
+        contents: read
+        issues: write
+        pull-requests: write
   actions-fyi/shared-workflows/.github/workflows/_triage.yml@v5.0.0:
     sha: 18a85b513acf9ea81f0bd4d7e329ad9f26f37ef3
     kind: workflow
