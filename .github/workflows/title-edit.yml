@@ -17,7 +17,6 @@ jobs:
     name: Title Edit
     # Not in a fork: nothing there listens for this run.
     if: github.repository_owner == 'actions-fyi'
-    # What the relay job of _title-edit.yml declares; a called job can't get more.
-    permissions:
-      contents: read # The egress firewall reads .github/egress-firewall.yaml with this token
-    uses: actions-fyi/shared-workflows/.github/workflows/_title-edit.yml@v5.0.0
+    # The relay job of _title-edit.yml needs no permissions.
+    permissions: {}
+    uses: actions-fyi/shared-workflows/.github/workflows/_title-edit.yml@v5.1.0

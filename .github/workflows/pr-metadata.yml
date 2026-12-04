@@ -40,7 +40,7 @@ jobs:
       id-token: write # Log in to OpenBao for Prompt Guard
       issues: write # Read the repository's labels, label the pull request, and escalate a flag
       pull-requests: write # Read the pull request; apply the title, labels and description
-    uses: actions-fyi/shared-workflows/.github/workflows/_pr-metadata.yml@v5.0.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_pr-metadata.yml@v5.1.0
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       PROMPT_GUARD_CLIENT_ID: ${{ secrets.PROMPT_GUARD_CLIENT_ID }}
@@ -58,8 +58,7 @@ jobs:
     # What the rerun job of _metadata-rerun.yml declares; a called job can't get more.
     permissions:
       actions: write # Read the relay run's jobs; re-run the Lint Metadata runs
-      contents: read # The egress firewall reads .github/egress-firewall.yaml with this token
-    uses: actions-fyi/shared-workflows/.github/workflows/_metadata-rerun.yml@v5.0.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_metadata-rerun.yml@v5.1.0
 
   labels:
     name: Labels
@@ -71,10 +70,9 @@ jobs:
     cache-mode: none
     # What the labels job of _title-labels.yml declares; a called job can't get more.
     permissions:
-      contents: read # The egress firewall reads .github/egress-firewall.yaml with this token
       issues: write # Read the repository's labels; add and remove labels
       pull-requests: write # Read the pull request; label it
-    uses: actions-fyi/shared-workflows/.github/workflows/_title-labels.yml@v5.0.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_title-labels.yml@v5.1.0
 
   level:
     name: Title Level
@@ -95,7 +93,7 @@ jobs:
       id-token: write # Log in to OpenBao for Prompt Guard
       issues: write # Escalate a flag; add and remove labels
       pull-requests: write # Read the pull request; apply the title; label it
-    uses: actions-fyi/shared-workflows/.github/workflows/_title-level.yml@v5.0.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_title-level.yml@v5.1.0
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       PROMPT_GUARD_CLIENT_ID: ${{ secrets.PROMPT_GUARD_CLIENT_ID }}
