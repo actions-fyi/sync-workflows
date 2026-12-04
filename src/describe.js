@@ -31,6 +31,15 @@ function count(diff) {
   return diff ? `+${diff.added} −${diff.removed}` : 'too large to compare';
 }
 
+// The placeholders of a template whose values were kept from this repository's copy, or derived.
+function kept({ adopted = [], derived = [] }) {
+  const names = (list) => list.map((name) => `\`${name}\``).join(', ');
+  return [
+    ...(adopted.length ? [`${names(adopted)} as this repository's copy has ${adopted.length === 1 ? 'it' : 'them'}`] : []),
+    ...(derived.length ? [`a time derived from this repository for the new ${names(derived)}`] : []),
+  ].map((part) => `, ${part}`).join('');
+}
+
 function pullRequestBody(inputs, { defaultBranch, changes, removals = [], whitespaceOnly = [], collisions }) {
   const { sourceRepository, sourceSha, serverUrl, runId } = inputs;
   const sourceUrl = `${serverUrl}/${sourceRepository}`;
@@ -63,7 +72,7 @@ function pullRequestBody(inputs, { defaultBranch, changes, removals = [], whites
   if (changes.length) out.push('', '| File | Source | Lines |', '| --- | --- | --- |');
   const diffs = changes.map((change) => ({ change, diff: unifiedDiff(change.before, change.content) }));
   for (const { change, diff } of diffs) {
-    const rendered = change.origin === 'template' ? `, a workflow template rendered with \`$default-branch\` = \`${defaultBranch}\`` : '';
+    const rendered = change.origin === 'template' ? `, a workflow template rendered with \`$default-branch\` = \`${defaultBranch}\`${kept(change)}` : '';
     out.push(`| \`${change.path}\`${change.added ? ' (new)' : ''} | [\`${change.sourcePath}\`](${sourceUrl}/blob/${ref}/${change.sourcePath})${rendered} | ${count(diff)} |`);
   }
   let budget = DIFF_BUDGET;
