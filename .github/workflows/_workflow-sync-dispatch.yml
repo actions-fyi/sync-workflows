@@ -45,7 +45,7 @@ defaults:
 jobs:
   dispatch:
     name: Dispatch
-    runs-on: ubuntu-24.04 # Only on pushes to the source's main; nothing from a pull request runs
+    runs-on: ubuntu-26.04 # Only on pushes to the source's main; nothing from a pull request runs
     timeout-minutes: 10
     permissions:
       id-token: write # Exchange the job's OIDC token with Octo STS
