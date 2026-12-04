@@ -15,12 +15,13 @@ const crypto = require('node:crypto');
 const WORKFLOWS = '.github/workflows';
 const TEMPLATES = 'workflow-templates';
 const { WORKFLOW_FILE } = require('./inputs');
+const { usesAdopted, adoptPlaceholders } = require('./placeholders');
 
-// GitHub replaces these when a workflow is added from a template. Only $default-branch has one
-// right value per repository. $protected-branches follows branch protection, and the two cron
-// placeholders are random, so a copy with them can't be told apart from an edited one.
+// GitHub replaces these when a workflow is added from a template. $default-branch has one right
+// value per repository. $protected-branches follows branch protection, and the two cron
+// placeholders are random, so their values are adopted from the deployed copy; see placeholders.js.
+// Any other $name is left as it is, as GitHub leaves it.
 const DEFAULT_BRANCH = /\$default-branch/g;
-const UNSUPPORTED = /\$(protected-branches|cron-daily|cron-weekly)/g;
 
 function listWorkflowFiles(directory) {
   let entries;
@@ -64,12 +65,19 @@ function readSourceFile(root, file) {
   return fs.readFileSync(full, 'utf8');
 }
 
-// Returns { content } or { unsupported: string[] } for a template this can't render.
-function render(file, defaultBranch) {
-  if (file.origin !== 'template') return { content: file.content };
-  const unsupported = [...new Set(file.content.match(UNSUPPORTED) ?? [])];
-  if (unsupported.length) return { unsupported };
-  return { content: file.content.replace(DEFAULT_BRANCH, () => defaultBranch) };
+// Whether rendering the file needs the repository's deployed copy.
+function needsDeployed(file) {
+  return file.origin === 'template' && usesAdopted(file.content);
+}
+
+// Returns { content, adopted, derived } or { missing: string[] } for a template whose placeholders
+// can't all be given a value. `deployed` is the repository's copy, for needsDeployed; `seed` names
+// the copy, for a derived cron time.
+function render(file, { defaultBranch, deployed = null, seed = '' }) {
+  if (file.origin !== 'template') return { content: file.content, adopted: [], derived: [] };
+  const content = file.content.replace(DEFAULT_BRANCH, () => defaultBranch);
+  if (!usesAdopted(content)) return { content, adopted: [], derived: [] };
+  return adoptPlaceholders(content, deployed, seed);
 }
 
 // The SHA git gives a blob with this content, to compare with a tree entry without fetching it.
@@ -80,4 +88,4 @@ function blobSha(content) {
   return crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'); // NOSONAR: git object ID
 }
 
-module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, render, blobSha };
+module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha };

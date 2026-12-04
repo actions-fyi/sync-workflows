@@ -11,7 +11,9 @@ A workflow is identified by its file name. A workflow in `.github/workflows` of 
 updated when the source has a file of the same name in either of:
 
 - `.github/workflows`, copied as it is.
-- `workflow-templates`, rendered first: `$default-branch` becomes the repository's default branch.
+- `workflow-templates`, rendered first: `$default-branch` becomes the repository's default branch,
+  and `$protected-branches`, `$cron-daily` and `$cron-weekly` keep the values of the copy the
+  repository has; see below.
 
 The rules:
 
@@ -28,8 +30,17 @@ The rules:
   a workflow the source retired leaves the repositories that still have a copy. A name the source
   still has is kept, with a warning, and an excluded name is never touched.
 - A name in both source directories is taken from `.github/workflows`, with a warning.
-- A template that uses `$protected-branches`, `$cron-daily` or `$cron-weekly` is skipped with a
-  warning: those have no single right value to compare a copy with.
+- `$protected-branches`, `$cron-daily` and `$cron-weekly` have no single right value: GitHub
+  fills them from branch protection and with a random time when the workflow is added. Since a
+  template is only ever updated, the repository always has a copy, and the values are adopted
+  from it: each template line with one of them is matched to the copy's line of the same shape,
+  regardless of spacing and quotes, and takes its values. Two identical lines, such as the `push`
+  and `pull_request` branch filters, are matched in order. A line the copy has no match for, such
+  as a schedule the template gained, takes `$protected-branches` from another line, and gets a
+  cron time derived from the repository and file name, the same on every run. A template with a
+  `$protected-branches` that has neither is skipped with a warning. GitHub documents only
+  `$default-branch` for workflow templates, and substitutes no variables of your own: any other
+  `$name` is copied as it is.
 - A copy is compared as a whole, so a local edit to it is reverted by the next sync, unless it
   only changes whitespace or, with `ignore-versions`, versions; see below.
 - With `ignore-versions`, differences only in the versions the copies reference open no pull
