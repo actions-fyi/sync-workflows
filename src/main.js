@@ -80,7 +80,7 @@
 
 const path = require('node:path');
 const { ConfigError, parseInputs } = require('./inputs');
-const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, render, blobSha } = require('./source');
+const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
 const { differOnlyInVersions } = require('./versions');
 const { withoutWhitespace, differOnlyInWhitespace } = require('./whitespace');
@@ -284,12 +284,29 @@ async function sync({ github, context, core, inputs, wait }) {
     const currentSha = existing.get(name) ?? null;
     // A template is for the repositories that picked it, so it is never added.
     if (currentSha === null && !(inputs.add && file.origin === 'workflow')) continue;
-    const rendered = render(file, defaultBranch);
-    if (rendered.unsupported) {
-      core.warning(`${file.path} uses ${rendered.unsupported.join(', ')}, which can't be synced. Skipping ${name}.`);
+    // A template's random and per-repository values are adopted from the copy deployed here,
+    // which it always has, since a template is never added.
+    const deployed = needsDeployed(file) ? await readBlob(github, repo, currentSha) : null;
+    const rendered = render(file, { defaultBranch, deployed, seed: `${inputs.repository}/${name}` });
+    if (rendered.missing) {
+      core.warning(`${file.path} uses ${rendered.missing.join(', ')} on a line ${WORKFLOWS}/${name} has no counterpart for, and no other line gives a value. Skipping ${name}.`);
       continue;
     }
-    copies.push({ name, path: `${WORKFLOWS}/${name}`, origin: file.origin, sourcePath: file.path, content: rendered.content, sha: blobSha(rendered.content), currentSha });
+    if (rendered.derived.length) {
+      core.info(`${WORKFLOWS}/${name} has no line for every ${rendered.derived.join(', ')} of ${file.path}; those get a time derived from the repository and file name.`);
+    }
+    copies.push({
+      name,
+      path: `${WORKFLOWS}/${name}`,
+      origin: file.origin,
+      sourcePath: file.path,
+      content: rendered.content,
+      sha: blobSha(rendered.content),
+      currentSha,
+      adopted: rendered.adopted,
+      derived: rendered.derived,
+      ...(deployed === null ? {} : { before: deployed }),
+    });
   }
   for (const file of inputs.files) {
     if (inputs.exclude.has(file)) continue;
@@ -318,7 +335,7 @@ async function sync({ github, context, core, inputs, wait }) {
       changes.push(copy);
       continue;
     }
-    copy.before = await readBlob(github, repo, copy.currentSha);
+    copy.before ??= await readBlob(github, repo, copy.currentSha);
     if (inputs.ignoreWhitespace && differOnlyInWhitespace(copy.before, copy.content)) whitespaceOnly.push(copy.name);
     else if (inputs.ignoreVersions && copy.origin !== 'file' && differOnlyInVersions(normalize(copy.before), normalize(copy.content))) versionOnly.push(copy);
     else changes.push(copy);

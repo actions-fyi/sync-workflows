@@ -87,11 +87,41 @@ test('a name in both source directories is taken from .github/workflows, and rep
   assert.match(github.pulls[0].body, /`test\.yml` in both/);
 });
 
-test('a template with a placeholder that has no single right value is skipped', async (t) => {
-  const github = mockGithub({ files: { [`${W}/scan.yml`]: 'old\n' } });
-  const { result, core } = await run(t, { github, source: { 'workflow-templates/scan.yml': "on:\n  schedule:\n    - cron: '$cron-weekly'\n" } });
+test("a template's random and per-repository placeholders are adopted from the deployed copy", async (t) => {
+  const template = "on:\n  push:\n    branches: [ $default-branch, $protected-branches ]\n  schedule:\n    - cron: $cron-weekly\njobs: {}\n";
+  const deployed = "on:\n  push:\n    branches: [ trunk, 'release/*' ]\n  schedule:\n    - cron: '17 4 * * 2'\njobs: {}\n";
+  const current = mockGithub({ defaultBranch: 'trunk', files: { [`${W}/codeql.yml`]: deployed } });
+  const { result, core } = await run(t, { github: current, source: { 'workflow-templates/codeql.yml': template } });
   assert.equal(result, 'up-to-date');
-  assert.match(core.warnings[0], /\$cron-weekly/);
+  assert.deepEqual(core.warnings, []);
+  assert.deepEqual(writes(current), []);
+
+  const stale = mockGithub({ defaultBranch: 'trunk', files: { [`${W}/codeql.yml`]: deployed.replace('jobs: {}', 'jobs: { old: {} }') } });
+  assert.equal((await run(t, { github: stale, source: { 'workflow-templates/codeql.yml': template } })).result, 'created');
+  assert.equal(stale.filesAt('sync/workflows')[`${W}/codeql.yml`], deployed);
+  assert.match(stale.pulls[0].body, /rendered with `\$default-branch` = `trunk`, `\$protected-branches`, `\$cron-weekly` as this repository's copy has them/);
+});
+
+test('a schedule the deployed copy lacks gets the same derived time on every run', async (t) => {
+  const template = "on:\n  schedule:\n    - cron: $cron-daily\n";
+  const github = mockGithub({ files: { [`${W}/scan.yml`]: 'on: push\n' } });
+  const { result, core } = await run(t, { github, source: { 'workflow-templates/scan.yml': template } });
+  assert.equal(result, 'created');
+  assert.deepEqual(core.warnings, []);
+  const synced = github.filesAt('sync/workflows')[`${W}/scan.yml`];
+  assert.match(synced, /^on:\n  schedule:\n    - cron: '\d{1,2} \d{1,2} \* \* \*'\n$/);
+  assert.match(github.pulls[0].body, /a time derived from this repository for the new `\$cron-daily`/);
+
+  github.calls.length = 0;
+  assert.equal((await run(t, { github, source: { 'workflow-templates/scan.yml': template } })).result, 'unchanged');
+  assert.equal(github.filesAt('sync/workflows')[`${W}/scan.yml`], synced);
+});
+
+test('a template is skipped when $protected-branches has neither a counterpart nor another value', async (t) => {
+  const github = mockGithub({ files: { [`${W}/scan.yml`]: 'on: push\n' } });
+  const { result, core } = await run(t, { github, source: { 'workflow-templates/scan.yml': 'on:\n  push:\n    branches: [ $protected-branches ]\n' } });
+  assert.equal(result, 'up-to-date');
+  assert.match(core.warnings[0], /\$protected-branches .*Skipping scan\.yml/);
   assert.deepEqual(writes(github), []);
 });
 
