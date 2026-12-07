@@ -120,7 +120,8 @@ jobs:
     # Not ubuntu-24.04-firewall, the egress firewall's runner: its runner version is older than
     # 2.336.0 and refuses the `uses: $/` step below (github-early-access/actions-native-egress-
     # firewall#39).
-    runs-on: ubuntu-latest
+    # A private or internal repository runs this on BuildPulse's runner.
+    runs-on: ${{ github.event.repository.private && 'bp-ubuntu-latest-x64-1x' || 'ubuntu-latest' }}
     timeout-minutes: 10
     # One run per repository at a time; a second one waits, so two never update the same pull
     # request at once.
