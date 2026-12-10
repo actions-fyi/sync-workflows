@@ -283,6 +283,17 @@ remotes:
         issues: read
       apply:
         issues: write
+  actions-fyi/shared-workflows/.github/workflows/_vulncheck-upload.yml@v5.8.1:
+    sha: 6870d889cb1fae3732dede9997a0b35ba33d7f62
+    kind: workflow
+    jobPermissions:
+      find:
+        actions: read
+        pull-requests: read
+      upload:
+        contents: read
+        actions: read
+        security-events: write
   actions-fyi/shared-workflows/.github/workflows/_zizmor.yml@v5.8.1:
     sha: 6870d889cb1fae3732dede9997a0b35ba33d7f62
     kind: workflow
