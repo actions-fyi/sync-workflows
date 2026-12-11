@@ -80,7 +80,7 @@
 
 const path = require('node:path');
 const { ConfigError, parseInputs } = require('./inputs');
-const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha } = require('./source');
+const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
 const { differOnlyInVersions } = require('./versions');
 const { withoutWhitespace, differOnlyInWhitespace } = require('./whitespace');
@@ -273,6 +273,8 @@ async function sync({ github, context, core, inputs, wait }) {
   const defaultBranch = repository.default_branch;
   const { data: base } = await github.rest.repos.getBranch({ ...repo, branch: defaultBranch });
   const baseSha = base.commit.sha;
+  // A SHA-256 repository names its blobs by SHA-256, so its up-to-date copies match only that.
+  const objectFormat = objectFormatOf(baseSha);
   const existing = await listWorkflows(github, repo, baseSha);
 
   // Every file the target should have a copy of, with the content it should have: the copies it
@@ -301,7 +303,7 @@ async function sync({ github, context, core, inputs, wait }) {
       origin: file.origin,
       sourcePath: file.path,
       content: rendered.content,
-      sha: blobSha(rendered.content),
+      sha: blobSha(rendered.content, objectFormat),
       currentSha,
       adopted: rendered.adopted,
       derived: rendered.derived,
@@ -317,7 +319,7 @@ async function sync({ github, context, core, inputs, wait }) {
     }
     const currentSha = await fileSha(github, repo, file, baseSha);
     if (currentSha === null && !inputs.add) continue;
-    copies.push({ name: file, path: file, origin: 'file', sourcePath: file, content, sha: blobSha(content), currentSha });
+    copies.push({ name: file, path: file, origin: 'file', sourcePath: file, content, sha: blobSha(content, objectFormat), currentSha });
   }
   const used = collisions.filter((name) => copies.some((copy) => copy.origin !== 'file' && copy.name === name));
   for (const name of used) {

@@ -81,11 +81,16 @@ function render(file, { defaultBranch, deployed = null, seed = '' }) {
 }
 
 // The SHA git gives a blob with this content, to compare with a tree entry without fetching it.
-// SHA-1 is git's object ID, not a security choice: any other hash would never match the tree.
-// The match only skips writing a file that's already up to date.
-function blobSha(content) {
+// The hash is the repository's object format, sha1 or sha256, not a security choice: any other
+// hash would never match the tree. The match only skips writing a file that's already up to date.
+function blobSha(content, objectFormat) {
   const bytes = Buffer.from(content, 'utf8');
-  return crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'); // NOSONAR: git object ID
+  return crypto.createHash(objectFormat).update(`blob ${bytes.length}\0`).update(bytes).digest('hex'); // NOSONAR: git object ID
 }
 
-module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha };
+// The object format of a repository, from the length of one of its commit SHAs.
+function objectFormatOf(sha) {
+  return sha.length === 64 ? 'sha256' : 'sha1';
+}
+
+module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha, objectFormatOf };
