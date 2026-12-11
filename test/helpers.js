@@ -3,7 +3,13 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { blobSha } = require('../src/source');
+const crypto = require('node:crypto');
+
+// The ID git gives a blob, worked out here rather than by the action so a wrong one there shows.
+function blobSha(content, objectFormat) {
+  const bytes = Buffer.from(content, 'utf8');
+  return crypto.createHash(objectFormat).update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
 
 const SOURCE = 'acme/.github';
 const SOURCE_SHA = 'a'.repeat(40);
@@ -36,8 +42,9 @@ function sourceCheckout(t, files) {
 }
 
 // A target repository in memory, behind the parts of Octokit the action uses. `files` maps paths
-// to contents on the default branch. Every write is recorded in `calls`.
-function mockGithub({ files = {}, defaultBranch = 'main', labels = [] } = {}) {
+// to contents on the default branch, and `objectFormat` is how it names its objects, sha1 or sha256.
+// Every write is recorded in `calls`.
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1' } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -46,11 +53,11 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [] } = {}) {
   const comments = [];
   const calls = [];
   let counter = 0;
-  const id = (prefix) => `${prefix}${String(++counter).padStart(39, '0')}`;
+  const id = (prefix) => `${prefix}${String(++counter).padStart(objectFormat === 'sha256' ? 63 : 39, '0')}`;
   const addTree = (tree) => {
     const sha = id('t');
     trees.set(sha, tree);
-    for (const content of Object.values(tree)) blobs.set(blobSha(content), content);
+    for (const content of Object.values(tree)) blobs.set(blobSha(content, objectFormat), content);
     return sha;
   };
   const addCommit = (tree, parents, message = '') => {
@@ -103,10 +110,10 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [] } = {}) {
         },
         getContent: async ({ path: directory, ref }) => {
           const tree = trees.get(commits.get(ref).tree);
-          if (tree[directory] !== undefined) return { data: { type: 'file', name: path.posix.basename(directory), sha: blobSha(tree[directory]) } };
+          if (tree[directory] !== undefined) return { data: { type: 'file', name: path.posix.basename(directory), sha: blobSha(tree[directory], objectFormat) } };
           const entries = Object.entries(tree)
             .filter(([file]) => path.posix.dirname(file) === directory)
-            .map(([file, content]) => ({ type: 'file', name: path.posix.basename(file), sha: blobSha(content) }));
+            .map(([file, content]) => ({ type: 'file', name: path.posix.basename(file), sha: blobSha(content, objectFormat) }));
           if (entries.length === 0) throw httpError(404, 'Not Found');
           return { data: entries };
         },

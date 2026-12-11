@@ -476,6 +476,14 @@ const POLICY = '.github/egress-firewall.yaml';
 const ALIGNED = 'mode: log\nallow:\n  - api.github.com       # the API\n  - ghcr.io              # images\n';
 const FORMATTED = 'mode: log\nallow:\n  - api.github.com # the API\n  - ghcr.io # images\n';
 
+test('in a SHA-256 repository, copies and files that match the source open no pull request', async (t) => {
+  const github = mockGithub({ objectFormat: 'sha256', files: { [POLICY]: ALIGNED, [`${W}/codeql.yml`]: 'on: push\n' } });
+  const { result, core } = await run(t, { github, source: { [POLICY]: ALIGNED, [`${W}/codeql.yml`]: 'on: push\n' }, SYNC_FILES: POLICY });
+  assert.equal(result, 'up-to-date');
+  assert.equal(core.outputs.changed, '[]');
+  assert.deepEqual(writes(github), []);
+});
+
 test('a copy or a file that differs only in whitespace opens no pull request', async (t) => {
   const github = mockGithub({ files: { [POLICY]: FORMATTED, [`${W}/codeql.yml`]: 'on:  push\n' } });
   const source = { [POLICY]: ALIGNED, [`${W}/codeql.yml`]: 'on: push\n\n' };
