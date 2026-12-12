@@ -12,5 +12,5 @@ interface:
   outputs: {}
 calls:
   - job: renovate
-    uses: actions-fyi/shared-workflows/.github/workflows/_renovate.yml@v6.0.1
+    uses: actions-fyi/shared-workflows/.github/workflows/_renovate.yml@v7.0.0
 consumers: []
