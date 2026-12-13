@@ -101,6 +101,15 @@ inputs:
       versions too. For repositories where Renovate updates them.
     required: false
     default: "false"
+  ignore-comments:
+    description: >-
+      Open no pull request for differences only in the YAML comments of the copies, and close the
+      open one. A pull request due for other changes brings those comments too. Combines with
+      ignore-versions: a copy that differs only in comments and versions is held back as well. A
+      `#` in a block scalar, such as the script of a `run: |`, is not a comment. Never applies to
+      files.
+    required: false
+    default: "false"
   ignore-whitespace:
     description: >-
       Leave a copy that differs from the source only in whitespace as it is: the spacing inside a
@@ -175,6 +184,7 @@ runs:
         SYNC_FILES: ${{ inputs.files }}
         SYNC_ADD: ${{ inputs.add }}
         SYNC_IGNORE_VERSIONS: ${{ inputs.ignore-versions }}
+        SYNC_IGNORE_COMMENTS: ${{ inputs.ignore-comments }}
         SYNC_IGNORE_WHITESPACE: ${{ inputs.ignore-whitespace }}
         SYNC_DRY_RUN: ${{ inputs.dry-run }}
         SYNC_FORCE: ${{ inputs.force }}

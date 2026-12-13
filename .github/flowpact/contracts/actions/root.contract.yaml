@@ -39,6 +39,10 @@ interface:
       required: false
       default: ${{ github.token }}
       description: The token that reads the repository, pushes the branch and opens the pull request.
+    ignore-comments:
+      required: false
+      default: 'false'
+      description: 'Open no pull request for differences only in the YAML comments of the copies, and close the open one. A pull request due for other changes brings those comments too. Combines with ignore-versions: a copy that differs only in comments and versions is held back as well. A `#` in a block scalar, such as the script of a `run: |`, is not a comment. Never applies to files.'
     ignore-versions:
       required: false
       default: 'false'
@@ -104,6 +108,7 @@ consumers:
       - files
       - force
       - github-token
+      - ignore-comments
       - ignore-versions
       - labels
       - remove

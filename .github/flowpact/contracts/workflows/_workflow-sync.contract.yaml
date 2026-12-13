@@ -32,6 +32,7 @@ uses:
       files: .github/egress-firewall.yaml
       force: ${{ inputs.force }}
       github-token: ${{ steps.sts.outputs.token }}
+      ignore-comments: 'true'
       ignore-versions: 'true'
       labels: workflows
       remove: ${{ env.RETIRED }}

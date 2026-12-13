@@ -544,6 +544,76 @@ test('a copy that differs in whitespace and versions is left with ignore-version
   assert.equal(result, 'up-to-date');
 });
 
+const commented = (comment, ref = 'v1.2.0', extra = '') => `# ${comment}\n${caller(ref, extra)}`;
+
+test('a copy that differs only in comments opens no pull request with ignore-comments', async (t) => {
+  const github = mockGithub({ files: { [`${W}/zizmor.yml`]: commented('Audits workflows.') } });
+  const source = { [`${W}/zizmor.yml`]: commented('Audits the workflows with zizmor.') };
+  const ignored = await run(t, { github, source, SYNC_IGNORE_COMMENTS: 'true' });
+  assert.equal(ignored.result, 'up-to-date');
+  assert.equal(ignored.core.outputs.changed, '[]');
+  assert.deepEqual(writes(github), []);
+  assert.match(ignored.core.logs.join('\n'), /zizmor\.yml differ from the source only in their comments, and are left as they are until another change is due/);
+  // Without the input, a comment is a difference like any other.
+  const synced = await run(t, { github, source, SYNC_IGNORE_VERSIONS: 'true' });
+  assert.equal(synced.result, 'created');
+  assert.equal(synced.core.outputs.changed, '["zizmor.yml"]');
+});
+
+test('a copy that differs only in comments and versions opens no pull request with both inputs', async (t) => {
+  const github = mockGithub({ files: { [`${W}/zizmor.yml`]: commented('Audits workflows.') } });
+  const source = { [`${W}/zizmor.yml`]: commented('Audits the workflows.', 'v2.0.0') };
+  const ignored = await run(t, { github, source, SYNC_IGNORE_VERSIONS: 'true', SYNC_IGNORE_COMMENTS: 'true' });
+  assert.equal(ignored.result, 'up-to-date');
+  assert.deepEqual(writes(github), []);
+  assert.match(ignored.core.logs.join('\n'), /zizmor\.yml differ from the source only in their comments and the versions they reference/);
+  // Either input alone leaves a difference that opens one.
+  assert.equal((await run(t, { github, source, SYNC_IGNORE_COMMENTS: 'true' })).result, 'created');
+  const other = mockGithub({ files: { [`${W}/zizmor.yml`]: commented('Audits workflows.') } });
+  assert.equal((await run(t, { github: other, source, SYNC_IGNORE_VERSIONS: 'true' })).result, 'created');
+});
+
+test('a pull request due for other changes brings the comment-only copies too', async (t) => {
+  const github = mockGithub({ files: { [`${W}/zizmor.yml`]: caller('v1.2.0'), [`${W}/codeql.yml`]: commented('Old.'), [`${W}/audit.yml`]: commented('Old.') } });
+  const source = {
+    [`${W}/zizmor.yml`]: caller('v1.2.0', '    with:\n      persona: pedantic\n'),
+    [`${W}/codeql.yml`]: commented('New.'),
+    [`${W}/audit.yml`]: commented('New.', 'v2.0.0'),
+  };
+  const { result, core } = await run(t, { github, source, SYNC_IGNORE_VERSIONS: 'true', SYNC_IGNORE_COMMENTS: 'true' });
+  assert.equal(result, 'created');
+  assert.deepEqual(JSON.parse(core.outputs.changed).sort(), ['audit.yml', 'codeql.yml', 'zizmor.yml']);
+  assert.equal(github.filesAt('sync/workflows')[`${W}/codeql.yml`], commented('New.'));
+  assert.equal(github.filesAt('sync/workflows')[`${W}/audit.yml`], commented('New.', 'v2.0.0'));
+  assert.match(core.logs.join('\n'), /codeql\.yml differ from the source only in their comments, and are updated with the other changes/);
+  // The next run leaves the pull request alone: it holds every copy.
+  const before = writes(github).length;
+  const again = await run(t, { github, source, SYNC_IGNORE_VERSIONS: 'true', SYNC_IGNORE_COMMENTS: 'true' });
+  assert.equal(again.result, 'unchanged');
+  assert.equal(writes(github).length, before);
+});
+
+test('the open pull request is closed once only comments and versions differ', async (t) => {
+  const github = mockGithub({ files: { [`${W}/zizmor.yml`]: commented('Old.') } });
+  const source = { [`${W}/zizmor.yml`]: commented('New.', 'v2.0.0', '    with:\n      persona: pedantic\n') };
+  const inputs = { SYNC_IGNORE_VERSIONS: 'true', SYNC_IGNORE_COMMENTS: 'true' };
+  await run(t, { github, source, ...inputs });
+  assert.equal(github.pulls[0].state, 'open');
+  // The same change reaches the default branch another way, with its old comment and version.
+  github.push('main', { [`${W}/zizmor.yml`]: commented('Old.', 'v1.9.0', '    with:\n      persona: pedantic\n') });
+  const { result } = await run(t, { github, source, ...inputs });
+  assert.equal(result, 'closed');
+  assert.equal(github.pulls[0].state, 'closed');
+  assert.match(github.comments[0].body, /only in the versions they reference, which Renovate updates, and in comments, which come with the next change/);
+});
+
+test('comments in a file named in files are never ignored', async (t) => {
+  const github = mockGithub({ files: { [POLICY]: 'mode: log # old\n', [`${W}/codeql.yml`]: 'v1\n' } });
+  const { result, core } = await run(t, { github, source: { [POLICY]: 'mode: log # new\n', [`${W}/codeql.yml`]: 'v1\n' }, SYNC_FILES: POLICY, SYNC_IGNORE_COMMENTS: 'true' });
+  assert.equal(result, 'created');
+  assert.equal(core.outputs.changed, `["${POLICY}"]`);
+});
+
 test('without add, a workflow or a file the repository lacks is not added', async (t) => {
   const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'v1\n' } });
   const { result } = await run(t, { github, source: { [`${W}/codeql.yml`]: 'v1\n', [`${W}/new.yml`]: 'new\n', [POLICY]: 'mode: log\n' }, SYNC_FILES: POLICY });
