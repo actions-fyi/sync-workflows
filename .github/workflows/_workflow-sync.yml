@@ -191,6 +191,7 @@ jobs:
           files: .github/egress-firewall.yaml
           add: true
           ignore-versions: true
+          ignore-comments: true
           dry-run: ${{ inputs.dry-run }}
           force: ${{ inputs.force }}
           auto-merge: squash

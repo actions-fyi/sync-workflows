@@ -25,6 +25,12 @@
 // When anything else differs, the pull request brings every copy up to the source, the copies
 // that differ only in versions included.
 //
+// Comments: with ignore-comments, differences only in the YAML comments of the copies open no pull
+// request either. A comment changes nothing a workflow does, so the copies catch up with the
+// source's comments with the next change that is due, as with versions. A copy that differs in
+// both comments and versions, and in nothing else, is held back the same way. A `#` in a block
+// scalar, such as the script of a `run: |`, is part of the script, not a comment.
+//
 // Whitespace: unless ignore-whitespace is false, a copy that differs from the source only in
 // whitespace, but not in indentation, is left as it is too. A repository that runs a formatter
 // respaces what the sync brings in, as oxfmt does to aligned comments, so a sync of nothing else
@@ -34,7 +40,7 @@
 //
 // Other files: a path in `files` is a file of the source that isn't a workflow, such as the
 // egress firewall's policy, which the synced workflows run under. It is copied as it is to the
-// same path, and compared as a whole: versions are never ignored in it.
+// same path, and compared as a whole: versions and comments are never ignored in it.
 //
 // Adding: without `add`, only the copies the target already has are updated. With it, the target
 // also gets what it lacks: every workflow in the source's .github/workflows, and every path in
@@ -82,8 +88,25 @@ const path = require('node:path');
 const { ConfigError, parseInputs } = require('./inputs');
 const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
-const { differOnlyInVersions } = require('./versions');
+const { withoutVersions, differOnlyInVersions } = require('./versions');
+const { withoutComments, differOnlyInComments } = require('./comments');
 const { withoutWhitespace, differOnlyInWhitespace } = require('./whitespace');
+
+// What a copy differs from the source in when it differs only in what holds a pull request back:
+// versions, comments, or both; null when it differs in anything else.
+function heldBackBy(inputs, before, after) {
+  if (inputs.ignoreVersions && differOnlyInVersions(before, after)) return 'versions';
+  if (inputs.ignoreComments && differOnlyInComments(before, after)) return 'comments';
+  if (inputs.ignoreVersions && inputs.ignoreComments && withoutComments(withoutVersions(before)) === withoutComments(withoutVersions(after))) return 'both';
+  return null;
+}
+
+// The words for what held-back copies differ in, and what becomes of them when nothing else is due.
+const HELD_BACK = {
+  versions: { what: 'the versions they reference', left: 'are left to Renovate' },
+  comments: { what: 'their comments', left: 'are left as they are until another change is due' },
+  both: { what: 'their comments and the versions they reference', left: 'are left as they are until another change is due' },
+};
 
 function isStatus(error, ...statuses) {
   return statuses.includes(error?.status);
@@ -326,7 +349,7 @@ async function sync({ github, context, core, inputs, wait }) {
     core.warning(`The source has ${name} in both ${WORKFLOWS} and workflow-templates. Using ${WORKFLOWS}/${name}.`);
   }
   const changes = [];
-  const versionOnly = [];
+  const heldBack = [];
   const whitespaceOnly = [];
   const normalize = (text) => (inputs.ignoreWhitespace ? withoutWhitespace(text) : text);
   for (const copy of copies) {
@@ -338,9 +361,12 @@ async function sync({ github, context, core, inputs, wait }) {
       continue;
     }
     copy.before ??= await readBlob(github, repo, copy.currentSha);
-    if (inputs.ignoreWhitespace && differOnlyInWhitespace(copy.before, copy.content)) whitespaceOnly.push(copy.name);
-    else if (inputs.ignoreVersions && copy.origin !== 'file' && differOnlyInVersions(normalize(copy.before), normalize(copy.content))) versionOnly.push(copy);
-    else changes.push(copy);
+    if (inputs.ignoreWhitespace && differOnlyInWhitespace(copy.before, copy.content)) {
+      whitespaceOnly.push(copy.name);
+      continue;
+    }
+    copy.heldBackBy = copy.origin === 'file' ? null : heldBackBy(inputs, normalize(copy.before), normalize(copy.content));
+    (copy.heldBackBy ? heldBack : changes).push(copy);
   }
   if (whitespaceOnly.length) {
     core.info(`${whitespaceOnly.join(', ')} differ from the source only in whitespace, and are left to the repository's formatter.`);
@@ -354,13 +380,13 @@ async function sync({ github, context, core, inputs, wait }) {
     }
     removals.push({ name, currentSha: existing.get(name) });
   }
-  // Versions only hold a pull request back: once one is due, it brings them too.
-  if (versionOnly.length && (changes.length || removals.length)) {
-    core.info(`${versionOnly.map((copy) => copy.name).join(', ')} differ from the source only in the versions they reference, and are updated with the other changes.`);
-    changes.push(...versionOnly.splice(0));
-  } else if (versionOnly.length) {
-    core.info(`${versionOnly.map((copy) => copy.name).join(', ')} differ from the source only in the versions they reference, and are left to Renovate.`);
+  // Versions and comments only hold a pull request back: once one is due, it brings them too.
+  const due = changes.length > 0 || removals.length > 0;
+  for (const [kind, words] of Object.entries(HELD_BACK)) {
+    const names = heldBack.filter((copy) => copy.heldBackBy === kind).map((copy) => copy.name);
+    if (names.length) core.info(`${names.join(', ')} differ from the source only in ${words.what}, and ${due ? 'are updated with the other changes' : words.left}.`);
   }
+  if (due) changes.push(...heldBack.splice(0));
   const changed = changes.map((change) => change.name);
   const added = changes.filter((change) => change.added).map((change) => change.name);
   const removed = removals.map((removal) => removal.name);
@@ -376,7 +402,8 @@ async function sync({ github, context, core, inputs, wait }) {
       return setOutputs(core, { result: 'dry-run', pullRequest });
     }
     const left = [
-      ...(versionOnly.length ? ['in the versions they reference, which Renovate updates'] : []),
+      ...(heldBack.some((copy) => copy.heldBackBy !== 'comments') ? ['in the versions they reference, which Renovate updates'] : []),
+      ...(heldBack.some((copy) => copy.heldBackBy !== 'versions') ? ['in comments, which come with the next change'] : []),
       ...(whitespaceOnly.length ? ["in whitespace, which the repository's formatter sets"] : []),
     ];
     await github.rest.issues.createComment({

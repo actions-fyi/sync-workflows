@@ -42,7 +42,8 @@ The rules:
   `$default-branch` for workflow templates, and substitutes no variables of your own: any other
   `$name` is copied as it is.
 - A copy is compared as a whole, so a local edit to it is reverted by the next sync, unless it
-  only changes whitespace or, with `ignore-versions`, versions; see below.
+  only changes whitespace or, with `ignore-versions` and `ignore-comments`, versions and comments;
+  see below.
 - With `ignore-versions`, differences only in the versions the copies reference open no pull
   request: the ref of a `uses:`, with a version comment after it, and the value on the line after
   a `# renovate:` annotation. Renovate updates those, so a sync of nothing else would duplicate its
@@ -50,6 +51,11 @@ The rules:
   and closes the sync pull request that is open. When anything else differs, the pull request
   brings every copy up to the source, the copies that differ only in versions included. Versions
   in a file from `files` are never ignored.
+- With `ignore-comments`, differences only in YAML comments are held back the same way: they open
+  no pull request, close the open one, and come along when anything else is due. With both
+  inputs, a copy that differs only in comments and versions is held back too. A `#` inside quotes,
+  inside a word such as a URL, or in a block scalar such as the script of a `run: |` is not a
+  comment, so a change to it counts. Comments in a file from `files` are never ignored.
 - Unless `ignore-whitespace` is `false`, a copy that differs only in whitespace is left as it is:
   the length of a run of spaces inside a line, such as the spaces that align comments, trailing
   whitespace and blank lines. Indentation counts, since it is YAML's structure. A repository that
@@ -135,6 +141,7 @@ The token needs contents, pull requests and workflows write on the repository. T
 | `add` | `false` | Also add the workflows of the source's `.github/workflows`, and the `files`, the repository lacks. |
 | `remove` | | File names the source retired, removed where a copy is left. |
 | `ignore-versions` | `false` | Open no pull request for differences only in the versions the copies reference. |
+| `ignore-comments` | `false` | Open no pull request for differences only in the YAML comments of the copies. |
 | `ignore-whitespace` | `true` | Leave copies that differ only in whitespace, not indentation. |
 | `dry-run` | `false` | Report the copies that differ, change nothing. |
 | `force` | `false` | Rebuild the open pull request from the default branch even when it already holds the changes. |
