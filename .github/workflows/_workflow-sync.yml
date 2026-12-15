@@ -62,12 +62,17 @@ name: Sync
 #   A new workflow runs with the repository's permissions and secrets for the first time, so a
 #   person reviews and merges that pull request. Nothing here approves a sync pull request: a review
 #   the repository's rulesets require is always a person's.
+# - Keeps the Workflow Sync Dashboard issue: the state of the sync, every synced workflow, and
+#   which of the source's workflow templates the repository is enrolled in, with the ones its
+#   files suggest. A repository turns it off with its WORKFLOW_SYNC_DASHBOARD variable set to
+#   false. The issue is written with a token of its own, so the sync's token needs no issues
+#   write, and a dashboard that can't get one is a warning while the sync goes on.
 #
 # The action runs with `uses: $/`, which resolves to this repository at the commit this workflow
 # runs at, wherever it was called from. `./` would resolve to the caller's checkout instead.
 #
 # The pull request needs a token that can write contents, pull requests and workflow files, which
-# the job's own token can't: it comes from Octo STS, identity workflow-sync, whose trust policy is
+# the job's own token can't. It comes from Octo STS, identity workflow-sync, whose trust policy is
 # .github/chainguard/workflow-sync.sts.yaml of actions-fyi/.github. The policy trusts this file by
 # its job_workflow_ref, so the file must keep this name and path. Without that policy the job
 # fails with an error that says so.
@@ -176,6 +181,21 @@ jobs:
         run: |
           echo "::error::Octo STS granted no token to sync the workflows. Check the trust policy .github/chainguard/workflow-sync.sts.yaml of actions-fyi/.github."
           exit 1
+      # The dashboard's token can only write issues, identity workflow-sync-dashboard, whose trust
+      # policy is .github/chainguard/workflow-sync-dashboard.sts.yaml of actions-fyi/.github. It is
+      # kept apart from the sync's, so a dashboard that can't get one never stops the sync.
+      - name: Get Dashboard Token
+        id: dashboard-sts
+        if: vars.WORKFLOW_SYNC_DASHBOARD != 'false'
+        continue-on-error: true
+        uses: octo-sts/action@v1.1.1
+        with:
+          scope: ${{ github.repository_owner }}
+          identity: workflow-sync-dashboard
+      - name: Report Missing Dashboard Token
+        if: vars.WORKFLOW_SYNC_DASHBOARD != 'false' && steps.dashboard-sts.outcome != 'success'
+        run: |
+          echo "::warning::Octo STS granted no token for the dashboard, so it isn't updated. Check the trust policy .github/chainguard/workflow-sync-dashboard.sts.yaml of actions-fyi/.github."
       # The default title starts with a Conventional Commits type, which the org's title check
       # requires. Its type, ci, implies no type label, and the org's title-driven label sync skips
       # pull requests a bot opened, so the pull request carries its topic label from the start.
@@ -196,3 +216,5 @@ jobs:
           force: ${{ inputs.force }}
           auto-merge: squash
           labels: workflows
+          dashboard: ${{ steps.dashboard-sts.outcome == 'success' }}
+          dashboard-token: ${{ steps.dashboard-sts.outputs.token }}

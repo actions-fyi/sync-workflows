@@ -103,6 +103,36 @@ The commit and the pull request are titled `ci: sync workflows from <source>`. T
 links the source commit, lists each file with the file it came from and its changed line
 counts, marks the new ones, shows each diff, and names the retired workflows it removes.
 
+## The dashboard
+
+A pull request only exists while something differs, so it can't say what is up to date, what is
+held back, or which templates a repository could still pick. With `dashboard`, the action also
+keeps one issue, titled `Workflow Sync Dashboard`, in the manner of Renovate's Dependency Dashboard.
+It shows:
+
+- **Status**: nothing to sync, or the open sync pull request, what it updates, adds and removes,
+  and whether it merges itself or waits for a person.
+- **Workflows**: every workflow of the source's `.github/workflows`, each up to date, updated or
+  added in the pull request, held back because it differs only in versions, comments or
+  whitespace, excluded, or skipped.
+- **Optional templates**: every workflow template, by the name and description its
+  `.properties.json` gives, and whether the repository is enrolled, as it is when it has a copy.
+  An enrolled template shows its copy's state like a workflow. One that isn't enrolled but whose
+  `filePatterns` match a file in the repository's root, as GitHub's own suggestions do, is marked
+  as suggested, with the files that match. Enrolled ones come first, then the suggested ones, and
+  a line counts both.
+- **Other files**, from `files`, such as the egress firewall's policy, and the **retired
+  workflows** the pull request removes.
+- **Not synced**: the workflows only the repository has, which the sync never touches.
+
+The issue is found by a marker in its body, among the open issues an app opened, so an issue a
+person writes that quotes the marker is never taken over. Its body has nothing that changes from
+run to run, so it is only edited when what it shows changes. It is opened when there is none:
+closing it only makes the next run open another, so a repository that doesn't want one turns
+`dashboard` off. A dry run writes no issue and logs the body. The issue needs a token with issues
+write: `dashboard-token`, or `github-token` without one. When GitHub refuses, that is a warning,
+and the sync is done all the same.
+
 ## Usage
 
 ```yaml
@@ -124,7 +154,7 @@ steps:
       github-token: ${{ steps.app.outputs.token }}
 ```
 
-The token needs contents, pull requests and workflows write on the repository. The job's own
+The token needs contents, pull requests and workflows write on the repository, and issues write with `dashboard` and no `dashboard-token`. The job's own
 `GITHUB_TOKEN` can't have the last one, so pass a GitHub App's token. A dry run only reads.
 
 | Input | Default | |
@@ -146,6 +176,9 @@ The token needs contents, pull requests and workflows write on the repository. T
 | `dry-run` | `false` | Report the copies that differ, change nothing. |
 | `force` | `false` | Rebuild the open pull request from the default branch even when it already holds the changes. |
 | `auto-merge` | | `merge`, `squash` or `rebase`: turn on auto-merge for the pull request with that method, unless it adds a workflow or a file. Empty leaves it off. |
+| `dashboard` | `false` | Keep a dashboard issue of the synced files and the enrolled templates; see above. Needs issues write. |
+| `dashboard-title` | `Workflow Sync Dashboard` | The dashboard issue's title. |
+| `dashboard-token` | | A token for the dashboard's issue alone. Empty means `github-token`. |
 
 | Output | |
 | --- | --- |
@@ -217,7 +250,9 @@ it:
 - syncs `.github/egress-firewall.yaml`, the egress firewall's policy that the workflows run
   under, and adds it where it is missing. Where the repository's custom property `firewall` is
   `true`, its copy has `mode: enforce` instead of the source's `mode: log`;
-- removes the workflows the source has retired, which its `RETIRED` list names.
+- removes the workflows the source has retired, which its `RETIRED` list names;
+- keeps the dashboard issue, unless the repository's `WORKFLOW_SYNC_DASHBOARD` variable is
+  `false`. It is written with a token of its own, so a dashboard that can't get one only warns.
 
 A repository keeps a workflow out, or keeps its own policy, by naming it in its
 `WORKFLOW_SYNC_EXCLUDE` variable: workflow file names and the policy's path, separated by commas
@@ -234,6 +269,7 @@ Both get their token from Octo STS, whose trust policies are in `.github/chaingu
 | Identity | Trusts | Permissions |
 | --- | --- | --- |
 | `workflow-sync` | `_workflow-sync.yml` of this repository, called from any repository's default branch | contents, pull requests, workflows: write |
+| `workflow-sync-dashboard` | the same | issues: write |
 | `workflow-sync-dispatch` | `_workflow-sync-dispatch.yml` of this repository, called from the default branch of `actions-fyi/.github` | contents: write |
 
 This repository's own `workflow-sync.yml` calls `_workflow-sync.yml` with `$/`, so there the workflow runs

@@ -65,6 +65,29 @@ function readSourceFile(root, file) {
   return fs.readFileSync(full, 'utf8');
 }
 
+// What a workflow template's .properties.json says about it, for the dashboard: { name,
+// description, filePatterns }, each missing when the file doesn't give it. GitHub matches
+// filePatterns against the names of the files in a repository's root directory to suggest the
+// template. A missing or unreadable file gives {}: the properties only describe the template.
+function readTemplateProperties(root, name) {
+  const content = readSourceFile(root, `${TEMPLATES}/${name.replace(/\.ya?ml$/, '')}.properties.json`);
+  if (content === null) return {};
+  let data;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    return {};
+  }
+  if (data === null || typeof data !== 'object') return {};
+  const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+  const filePatterns = Array.isArray(data.filePatterns) ? data.filePatterns.filter((pattern) => typeof pattern === 'string') : [];
+  return {
+    ...(text(data.name) ? { name: text(data.name) } : {}),
+    ...(text(data.description) ? { description: text(data.description) } : {}),
+    ...(filePatterns.length ? { filePatterns } : {}),
+  };
+}
+
 // Whether rendering the file needs the repository's deployed copy.
 function needsDeployed(file) {
   return file.origin === 'template' && usesAdopted(file.content);
@@ -93,4 +116,4 @@ function objectFormatOf(sha) {
   return sha.length === 64 ? 'sha256' : 'sha1';
 }
 
-module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha, objectFormatOf };
+module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf };

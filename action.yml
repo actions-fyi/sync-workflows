@@ -26,10 +26,15 @@ branding:
 # the default branch's required checks and reviews pass. Not one that adds a workflow or a file the
 # repository doesn't have yet: a person reviews and merges that one.
 #
+# With dashboard, the action also keeps one issue in the repository, in the manner of Renovate's
+# Dependency Dashboard, that shows where every synced file stands and which of the source's
+# optional workflow templates the repository is enrolled in; see src/dashboard.js.
+#
 # Every input reaches the script through the step's env, never by interpolation into the script.
 #
 # Permissions github-token needs on the repository (none of them for a dry run, which only reads):
 #   contents: write, pull requests: write, workflows: write
+#   issues: write, with dashboard and no dashboard-token, which then needs it instead
 # The job's own GITHUB_TOKEN can't have the last one, so pass an app's token.
 inputs:
   source-repository:
@@ -136,6 +141,25 @@ inputs:
       to turn it on, that is a warning.
     required: false
     default: ""
+  dashboard:
+    description: >-
+      Keep a dashboard issue in the repository: the state of the sync, every synced workflow and
+      file, and which of the source's workflow templates the repository is enrolled in, with the
+      ones whose filePatterns match its files suggested. It is opened when there is none and only
+      edited when what it shows changes. A dry run logs it instead. Needs issues write; when GitHub
+      refuses, that is a warning.
+    required: false
+    default: "false"
+  dashboard-title:
+    description: The dashboard issue's title. Empty means "Workflow Sync Dashboard".
+    required: false
+    default: ""
+  dashboard-token:
+    description: >-
+      A token for the dashboard's issue alone, e.g. one with only issues write. Empty means
+      github-token, which then needs issues write too.
+    required: false
+    default: ""
 outputs:
   result:
     description: >-
@@ -189,6 +213,9 @@ runs:
         SYNC_DRY_RUN: ${{ inputs.dry-run }}
         SYNC_FORCE: ${{ inputs.force }}
         SYNC_AUTO_MERGE: ${{ inputs.auto-merge }}
+        SYNC_DASHBOARD: ${{ inputs.dashboard }}
+        SYNC_DASHBOARD_TITLE: ${{ inputs.dashboard-title }}
+        SYNC_DASHBOARD_TOKEN: ${{ inputs.dashboard-token }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: return await require(process.env.ACTION_PATH + '/src/main.js')({ github, context, core })
+        script: return await require(process.env.ACTION_PATH + '/src/main.js')({ github, context, core, getOctokit })

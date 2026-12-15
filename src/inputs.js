@@ -57,6 +57,8 @@ function parseInputs(env) {
     // GitHub's limit for a label name.
     if (label.length > 50) throw new ConfigError(`labels lists "${label}", which is longer than a label name can be.`);
   }
+  const dashboardTitle = (env.SYNC_DASHBOARD_TITLE ?? '').trim() || 'Workflow Sync Dashboard';
+  if (/[\r\n]/.test(dashboardTitle)) throw new ConfigError('dashboard-title must be a single line.');
   const autoMerge = (env.SYNC_AUTO_MERGE ?? '').trim().toLowerCase();
   if (autoMerge && !MERGE_METHODS.includes(autoMerge)) {
     throw new ConfigError(`auto-merge must be empty or one of ${MERGE_METHODS.join(', ')}, not "${autoMerge}".`);
@@ -78,6 +80,8 @@ function parseInputs(env) {
     dryRun: bool(env, 'SYNC_DRY_RUN', false),
     force: bool(env, 'SYNC_FORCE', false),
     autoMerge,
+    dashboard: bool(env, 'SYNC_DASHBOARD', false),
+    dashboardTitle,
     workspace: env.GITHUB_WORKSPACE || process.cwd(),
     serverUrl: (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, ''),
     runId: env.GITHUB_RUN_ID || '',

@@ -86,8 +86,9 @@
 
 const path = require('node:path');
 const { ConfigError, parseInputs } = require('./inputs');
-const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
+const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
+const { updateDashboard } = require('./dashboard');
 const { withoutVersions, differOnlyInVersions } = require('./versions');
 const { withoutComments, differOnlyInComments } = require('./comments');
 const { withoutWhitespace, differOnlyInWhitespace } = require('./whitespace');
@@ -277,7 +278,8 @@ function setOutputs(core, { result, changed = [], added = [], removed = [], pull
   return result;
 }
 
-async function sync({ github, context, core, inputs, wait }) {
+// `report` is filled with what the run found and how it ended, for the dashboard.
+async function sync({ github, context, core, inputs, wait, report }) {
   const repo = context.repo;
   inputs.repository = `${repo.owner}/${repo.repo}`;
   const { sourceRepository, branch, title, dryRun } = inputs;
@@ -304,6 +306,8 @@ async function sync({ github, context, core, inputs, wait }) {
   // has and, with `add`, those it lacks. `currentSha` is null for one it lacks. `changes` are
   // those that differ or are missing.
   const copies = [];
+  const skipped = [];
+  const unavailable = [];
   for (const [name, file] of source) {
     if (inputs.exclude.has(name)) continue;
     const currentSha = existing.get(name) ?? null;
@@ -315,6 +319,7 @@ async function sync({ github, context, core, inputs, wait }) {
     const rendered = render(file, { defaultBranch, deployed, seed: `${inputs.repository}/${name}` });
     if (rendered.missing) {
       core.warning(`${file.path} uses ${rendered.missing.join(', ')} on a line ${WORKFLOWS}/${name} has no counterpart for, and no other line gives a value. Skipping ${name}.`);
+      skipped.push(name);
       continue;
     }
     if (rendered.derived.length) {
@@ -338,6 +343,7 @@ async function sync({ github, context, core, inputs, wait }) {
     const content = readSourceFile(root, file);
     if (content === null) {
       core.warning(`files lists ${file}, but the source checkout has no such file. Skipping ${file}.`);
+      unavailable.push(file);
       continue;
     }
     const currentSha = await fileSha(github, repo, file, baseSha);
@@ -392,14 +398,21 @@ async function sync({ github, context, core, inputs, wait }) {
   const removed = removals.map((removal) => removal.name);
   core.info(`${copies.length} files of ${sourceRepository} are synced to ${inputs.repository}; ${changes.length - added.length} differ and ${added.length} are missing. ${removals.length} retired workflows are left.`);
 
+  Object.assign(report, { root, source, existing, defaultBranch, baseSha, copies, changes, heldBack, whitespaceOnly, removals, skipped, unavailable, collisions: used });
+  // Sets the outputs, and records how the run ended for the dashboard.
+  const done = (outcome) => {
+    report.outcome = outcome;
+    return setOutputs(core, outcome);
+  };
+
   const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, base: defaultBranch, per_page: 1 });
   let pullRequest = open[0] ?? null;
 
   if (changes.length === 0 && removals.length === 0) {
-    if (!pullRequest) return setOutputs(core, { result: 'up-to-date' });
+    if (!pullRequest) return done({ result: 'up-to-date' });
     if (dryRun) {
       core.notice(`Dry run: would close #${pullRequest.number}, because ${defaultBranch} now matches the source.`);
-      return setOutputs(core, { result: 'dry-run', pullRequest });
+      return done({ result: 'dry-run', pullRequest });
     }
     const left = [
       ...(heldBack.some((copy) => copy.heldBackBy !== 'comments') ? ['in the versions they reference, which Renovate updates'] : []),
@@ -420,7 +433,7 @@ async function sync({ github, context, core, inputs, wait }) {
       if (!isStatus(error, 404, 422)) throw error;
     }
     core.notice(`Closed #${pullRequest.number}: ${defaultBranch} now matches the source.`);
-    return setOutputs(core, { result: 'closed', pullRequest });
+    return done({ result: 'closed', pullRequest });
   }
 
   for (const change of changes) core.info(`  ${change.path} ${change.added ? 'is missing; the source has' : 'differs from'} ${change.sourcePath}`);
@@ -432,7 +445,7 @@ async function sync({ github, context, core, inputs, wait }) {
     if (added.length) plans.push(`${added.join(', ')} would be added from ${sourceRepository}`);
     if (removed.length) plans.push(`${removed.join(', ')} would be removed`);
     core.notice(`Dry run: ${plans.join('; ')}.`);
-    return setOutputs(core, { result: 'dry-run', changed, added, removed, pullRequest });
+    return done({ result: 'dry-run', changed, added, removed, pullRequest });
   }
 
   // The open pull request is left alone when its branch already has every copy as it should be
@@ -475,7 +488,7 @@ async function sync({ github, context, core, inputs, wait }) {
           await disableAutoMerge(github, core, pullRequest, adding(added));
         }
         const autoMerge = await autoMergeFor(github, core, inputs, pullRequest, added);
-        return setOutputs(core, { result: 'unchanged', changed, added, removed, pullRequest, autoMerge });
+        return done({ result: 'unchanged', changed, added, removed, pullRequest, autoMerge });
       }
     }
   }
@@ -509,12 +522,24 @@ async function sync({ github, context, core, inputs, wait }) {
   core.notice(`Pull request #${pullRequest.number} ${result}: ${pullRequest.html_url}`);
   await labelPullRequest(github, core, repo, pullRequest, inputs.labels);
   const autoMerge = await autoMergeFor(github, core, inputs, pullRequest, added);
-  return setOutputs(core, { result, changed, added, removed, pullRequest, autoMerge });
+  return done({ result, changed, added, removed, pullRequest, autoMerge });
 }
 
-module.exports = async function main({ github, context, core, env = process.env, wait = sleep }) {
+module.exports = async function main({ github, context, core, getOctokit, env = process.env, wait = sleep }) {
   try {
-    return await sync({ github, context, core, inputs: parseInputs(env), wait });
+    const inputs = parseInputs(env);
+    const report = {};
+    const result = await sync({ github, context, core, inputs, wait, report });
+    // Not for the source, which has no copies to show.
+    if (inputs.dashboard && report.outcome) {
+      const root = report.root;
+      // The issue may have a token of its own, so the sync's token needs no issues write. It is
+      // read from the env only here, so no other part of the action holds it.
+      const dashboardToken = (env.SYNC_DASHBOARD_TOKEN ?? '').trim();
+      const issues = dashboardToken && getOctokit ? getOctokit(dashboardToken) : github;
+      await updateDashboard({ github, issues, core, repo: context.repo, inputs, report, readTemplateProperties: (name) => readTemplateProperties(root, name) });
+    }
+    return result;
   } catch (error) {
     const hint = isStatus(error, 403, 404) ? ' The token needs contents, pull requests and workflows write on this repository.' : '';
     core.setFailed(`${error.message}${error instanceof ConfigError ? '' : hint}`);
