@@ -19,6 +19,18 @@ interface:
       required: false
       default: sync/workflows
       description: 'The branch of the pull request. It belongs to this action: each sync that finds a difference rebuilds it from the default branch.'
+    dashboard:
+      required: false
+      default: 'false'
+      description: "Keep a dashboard issue in the repository: the state of the sync, every synced workflow and file, and which of the source's workflow templates the repository is enrolled in, with the ones whose filePatterns match its files suggested. It is opened when there is none and only edited when what it shows changes. A dry run logs it instead. Needs issues write; when GitHub refuses, that is a warning."
+    dashboard-title:
+      required: false
+      default: ''
+      description: The dashboard issue's title. Empty means "Workflow Sync Dashboard".
+    dashboard-token:
+      required: false
+      default: ''
+      description: A token for the dashboard's issue alone, e.g. one with only issues write. Empty means github-token, which then needs issues write too.
     dry-run:
       required: false
       default: 'false'
@@ -99,10 +111,12 @@ interface:
 consumers:
   - from: .github/workflows/_workflow-sync.yml
     job: workflows
-    step: '#5'
+    step: '#7'
     passes:
       - add
       - auto-merge
+      - dashboard
+      - dashboard-token
       - dry-run
       - exclude
       - files
