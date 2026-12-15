@@ -40,10 +40,11 @@ const HELD = {
   both: 'Differs only in comments and the versions it references, which come with the next change',
 };
 
-// Text for a table cell: one line, and no | to end the cell early.
+// Text for a table cell: one line, and no | to end the cell early. A backslash is escaped too, or
+// one before a | would escape the escape, and the | would end the cell after all.
 function cell(text) {
   const lines = String(text).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
-  return lines.join(' ').replace(/\|/g, '\\|');
+  return lines.join(' ').replace(/[\\|]/g, '\\$&');
 }
 
 function code(text) {

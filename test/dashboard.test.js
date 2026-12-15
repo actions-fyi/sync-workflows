@@ -24,7 +24,7 @@ const SOURCE = {
   [`${W}/codeql.yml`]: 'name: CodeQL\n',
   [`${W}/zizmor.yml`]: 'name: Audit\n',
   [`${T}/go.yml`]: 'name: Go\non:\n  push:\n    branches: [$default-branch]\n',
-  [`${T}/go.properties.json`]: JSON.stringify({ name: 'Go Tests', description: 'Check the Go |\n\n  \r\n modules.', filePatterns: ['^go\\.(mod|work)$'] }),
+  [`${T}/go.properties.json`]: JSON.stringify({ name: 'Go Tests', description: 'Check the Go |\n\n  \r\n modules, \\| all of them.', filePatterns: ['^go\\.(mod|work)$'] }),
   [`${T}/typescript.yml`]: 'name: TypeScript\n',
   [`${T}/typescript.properties.json`]: JSON.stringify({ name: 'TypeScript Tests', filePatterns: ['^package\\.json$', '(['] }),
   [`${T}/oxfmt.yml`]: 'name: oxfmt\n',
@@ -59,7 +59,7 @@ test('an up-to-date repository gets a dashboard of its workflows and its optiona
   assert.match(issue.body, /✅ Nothing to sync: `main` matches the source\./);
   assert.match(row(issue.body, `codeql.yml`), /✅ Up to date/);
   assert.match(issue.body, /Enrolled in 1 of 3; 1 more looks relevant here\./);
-  assert.match(row(issue.body, `go.yml`), /^\| \*\*Go Tests\*\*<br>Check the Go \\\| modules\. \| .* \| ✅ Up to date \|$/);
+  assert.match(row(issue.body, `go.yml`), /^\| \*\*Go Tests\*\*<br>Check the Go \\\| modules, \\\\\\\| all of them\. \| .* \| ✅ Up to date \|$/);
   // A pattern that isn't a regular expression matches nothing, and the others still do.
   assert.match(row(issue.body, `typescript.yml`), /💡 Not enrolled, but this repository has `package\.json`/);
   // No properties: named by its file name.
