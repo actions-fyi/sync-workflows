@@ -51,6 +51,8 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
   const refs = new Map();
   const pulls = [];
   const comments = [];
+  // Issues other than pull requests: the dashboard, and any a test adds.
+  const issues = [];
   const calls = [];
   let counter = 0;
   const id = (prefix) => `${prefix}${String(++counter).padStart(objectFormat === 'sha256' ? 63 : 39, '0')}`;
@@ -94,6 +96,7 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
     refs,
     pulls,
     comments,
+    issues,
     commit: (sha) => commits.get(sha),
     filesAt: (branch) => trees.get(commits.get(refs.get(branch)).tree),
     // A push to a branch that isn't this action's, e.g. a fix job's commit on the pull request.
@@ -112,7 +115,8 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
           const tree = trees.get(commits.get(ref).tree);
           if (tree[directory] !== undefined) return { data: { type: 'file', name: path.posix.basename(directory), sha: blobSha(tree[directory], objectFormat) } };
           const entries = Object.entries(tree)
-            .filter(([file]) => path.posix.dirname(file) === directory)
+            // The root is asked for as '', and dirname gives '.' for a file there.
+            .filter(([file]) => path.posix.dirname(file) === (directory || '.'))
             .map(([file, content]) => ({ type: 'file', name: path.posix.basename(file), sha: blobSha(content, objectFormat) }));
           if (entries.length === 0) throw httpError(404, 'Not Found');
           return { data: entries };
@@ -196,6 +200,27 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
           const pull = pulls.find((candidate) => candidate.number === issue_number);
           pull.labels = [...pull.labels, ...added.map((name) => ({ name }))];
           return { data: pull.labels };
+        },
+        // Open issues come in pages; github.issueError fails every issue request.
+        listForRepo: async ({ state, per_page, page }) => {
+          record('listIssues', { page });
+          if (github.issueError) throw github.issueError;
+          const open = issues.filter((issue) => issue.state === state);
+          return { data: open.slice((page - 1) * per_page, page * per_page) };
+        },
+        create: async ({ title, body }) => {
+          record('createIssue', { title });
+          if (github.issueError) throw github.issueError;
+          const number = 1000 + issues.length;
+          const issue = { number, title, body, state: 'open', user: { login: BOT, type: 'Bot' }, html_url: `https://github.com/acme/app/issues/${number}` };
+          issues.push(issue);
+          return { data: issue };
+        },
+        update: async ({ issue_number, title, body }) => {
+          record('updateIssue', { number: issue_number });
+          const issue = issues.find((candidate) => candidate.number === issue_number);
+          Object.assign(issue, { title, body });
+          return { data: issue };
         },
         createComment: async ({ issue_number, body }) => {
           record('createComment', { number: issue_number });
