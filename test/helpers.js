@@ -44,7 +44,9 @@ function sourceCheckout(t, files) {
 // A target repository in memory, behind the parts of Octokit the action uses. `files` maps paths
 // to contents on the default branch, and `objectFormat` is how it names its objects, sha1 or sha256.
 // Every write is recorded in `calls`.
-function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1' } = {}) {
+// `issueTypes` are the names of the issue types the repository can use, from its organization, or
+// null for a repository a user owns.
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -78,7 +80,50 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
     disableAutoMergeError: null,
     // Only enablePullRequestAutoMerge and disablePullRequestAutoMerge go through GraphQL. The
     // action's token is the account that opened the pull requests, and turns auto-merge on.
-    graphql: async (query, { pullRequestId, mergeMethod }) => {
+    // What the dashboard's label and issue type mutations fail with, as GraphQL error messages, or
+    // null when they succeed.
+    issueLabelError: null,
+    issueTypeError: null,
+    graphql: async (query, variables) => {
+      const { pullRequestId, mergeMethod } = variables;
+      // The dashboard's lookup: labels by name, case aside, as $labelN, and the issue types.
+      if (/^query/.test(query.trim()) && /repository\(/.test(query)) {
+        const asked = Object.keys(variables).filter((key) => /^label\d+$/.test(key));
+        record('lookUpIssueMeta', { labels: asked.map((key) => variables[key]), types: /issueTypes\(/.test(query) });
+        const repository = {};
+        for (const key of asked) {
+          const name = labels.find((label) => label.toLowerCase() === variables[key].toLowerCase());
+          repository[key] = name ? { id: `LA_${name}`, name } : null;
+        }
+        if (/issueTypes\(/.test(query)) {
+          repository.issueTypes = issueTypes ? { nodes: issueTypes.map((name) => ({ id: `IT_${name}`, name, isEnabled: true })) } : null;
+        }
+        return { repository };
+      }
+      if (/addLabelsToLabelable|updateIssueIssueType/.test(query)) {
+        const { issueId, labelIds, issueTypeId } = variables;
+        record('decorateIssue', { issueId, labelIds, issueTypeId });
+        const issue = issues.find((candidate) => candidate.node_id === issueId);
+        const data = {};
+        const errors = [];
+        if (/addLabelsToLabelable/.test(query)) {
+          if (github.issueLabelError) errors.push({ path: ['labels'], message: github.issueLabelError });
+          else {
+            issue.labels = [...issue.labels, ...labelIds.map((id) => ({ name: id.replace(/^LA_/, '') }))];
+            data.labels = { clientMutationId: null };
+          }
+        }
+        if (/updateIssueIssueType/.test(query)) {
+          if (github.issueTypeError) errors.push({ path: ['type'], message: github.issueTypeError });
+          else {
+            issue.type = { id: issueTypeId, name: issueTypeId.replace(/^IT_/, '') };
+            data.type = { issue: { issueType: { name: issue.type.name } } };
+          }
+        }
+        // As Octokit's GraphqlResponseError: the errors with their paths, and the data of the rest.
+        if (errors.length) throw Object.assign(new Error(`Request failed due to following response errors:\n${errors.map((error) => ` - ${error.message}`).join('\n')}`), { errors, data });
+        return data;
+      }
       const pull = pulls.find((candidate) => candidate.node_id === pullRequestId);
       if (/disablePullRequestAutoMerge/.test(query)) {
         record('disableAutoMerge', { pullRequestId });
@@ -212,7 +257,7 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
           record('createIssue', { title });
           if (github.issueError) throw github.issueError;
           const number = 1000 + issues.length;
-          const issue = { number, title, body, state: 'open', user: { login: BOT, type: 'Bot' }, html_url: `https://github.com/acme/app/issues/${number}` };
+          const issue = { number, node_id: `I_${number}`, title, body, state: 'open', labels: [], type: null, user: { login: BOT, type: 'Bot' }, html_url: `https://github.com/acme/app/issues/${number}` };
           issues.push(issue);
           return { data: issue };
         },
