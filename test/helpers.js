@@ -44,7 +44,9 @@ function sourceCheckout(t, files) {
 // A target repository in memory, behind the parts of Octokit the action uses. `files` maps paths
 // to contents on the default branch, and `objectFormat` is how it names its objects, sha1 or sha256.
 // Every write is recorded in `calls`.
-function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1' } = {}) {
+// `issueTypes` are the names of the issue types the repository can use, from its organization, or
+// null for a repository a user owns.
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -78,7 +80,22 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
     disableAutoMergeError: null,
     // Only enablePullRequestAutoMerge and disablePullRequestAutoMerge go through GraphQL. The
     // action's token is the account that opened the pull requests, and turns auto-merge on.
-    graphql: async (query, { pullRequestId, mergeMethod }) => {
+    // What updateIssueIssueType fails with, or null when it succeeds.
+    issueTypeError: null,
+    graphql: async (query, { pullRequestId, mergeMethod, owner, issueId, issueTypeId }) => {
+      if (/issueTypes\(/.test(query)) {
+        record('listIssueTypes', { owner });
+        const nodes = issueTypes?.map((name) => ({ id: `IT_${name}`, name, isEnabled: true }));
+        return { repository: { issueTypes: nodes ? { nodes } : null } };
+      }
+      if (/updateIssueIssueType/.test(query)) {
+        record('setIssueType', { issueId, issueTypeId });
+        if (github.issueTypeError) throw github.issueTypeError;
+        const issue = issues.find((candidate) => candidate.node_id === issueId);
+        const name = issueTypeId.replace(/^IT_/, '');
+        issue.type = { id: issueTypeId, name };
+        return { updateIssueIssueType: { issue: { issueType: { name } } } };
+      }
       const pull = pulls.find((candidate) => candidate.node_id === pullRequestId);
       if (/disablePullRequestAutoMerge/.test(query)) {
         record('disableAutoMerge', { pullRequestId });
@@ -197,9 +214,10 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
         addLabels: async ({ issue_number, labels: added }) => {
           record('addLabels', { number: issue_number, labels: added });
           if (github.labelError) throw github.labelError;
-          const pull = pulls.find((candidate) => candidate.number === issue_number);
-          pull.labels = [...pull.labels, ...added.map((name) => ({ name }))];
-          return { data: pull.labels };
+          // A pull request, or an issue such as the dashboard.
+          const target = pulls.find((candidate) => candidate.number === issue_number) ?? issues.find((candidate) => candidate.number === issue_number);
+          target.labels = [...(target.labels ?? []), ...added.map((name) => ({ name }))];
+          return { data: target.labels };
         },
         // Open issues come in pages; github.issueError fails every issue request.
         listForRepo: async ({ state, per_page, page }) => {
@@ -212,7 +230,7 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
           record('createIssue', { title });
           if (github.issueError) throw github.issueError;
           const number = 1000 + issues.length;
-          const issue = { number, title, body, state: 'open', user: { login: BOT, type: 'Bot' }, html_url: `https://github.com/acme/app/issues/${number}` };
+          const issue = { number, node_id: `I_${number}`, title, body, state: 'open', labels: [], type: null, user: { login: BOT, type: 'Bot' }, html_url: `https://github.com/acme/app/issues/${number}` };
           issues.push(issue);
           return { data: issue };
         },

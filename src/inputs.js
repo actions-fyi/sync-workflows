@@ -59,6 +59,12 @@ function parseInputs(env) {
   }
   const dashboardTitle = (env.SYNC_DASHBOARD_TITLE ?? '').trim() || 'Workflow Sync Dashboard';
   if (/[\r\n]/.test(dashboardTitle)) throw new ConfigError('dashboard-title must be a single line.');
+  const dashboardLabels = [...new Set(list(env.SYNC_DASHBOARD_LABELS))];
+  for (const label of dashboardLabels) {
+    if (label.length > 50) throw new ConfigError(`dashboard-labels lists "${label}", which is longer than a label name can be.`);
+  }
+  const dashboardType = (env.SYNC_DASHBOARD_TYPE ?? '').trim();
+  if (/[\r\n]/.test(dashboardType)) throw new ConfigError('dashboard-type must be a single line.');
   const autoMerge = (env.SYNC_AUTO_MERGE ?? '').trim().toLowerCase();
   if (autoMerge && !MERGE_METHODS.includes(autoMerge)) {
     throw new ConfigError(`auto-merge must be empty or one of ${MERGE_METHODS.join(', ')}, not "${autoMerge}".`);
@@ -82,6 +88,8 @@ function parseInputs(env) {
     autoMerge,
     dashboard: bool(env, 'SYNC_DASHBOARD', false),
     dashboardTitle,
+    dashboardLabels,
+    dashboardType,
     workspace: env.GITHUB_WORKSPACE || process.cwd(),
     serverUrl: (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, ''),
     runId: env.GITHUB_RUN_ID || '',

@@ -20,6 +20,11 @@
 //   workflows it removes;
 // - the workflows only the repository has, which the sync never touches.
 //
+// The issue carries the labels of dashboard-labels and the issue type of dashboard-type, each only
+// where the repository has it: a label it lacks would otherwise be created, and an issue type is
+// the organization's. They are added when the issue lacks them, on every run, so one a person
+// removes comes back; neither input is set by default.
+//
 // The issue is found by its marker among the repository's open issues opened by an app, so an
 // issue a person writes with the marker in it is never taken over. It is opened when there is
 // none, so closing it only makes the next run open another; a repository that doesn't want one
@@ -237,6 +242,61 @@ async function listRootFiles(github, repo, ref) {
   }
 }
 
+// Adds the labels the issue lacks, of those the repository has. Labels are added through their own
+// endpoint, which issues write is enough for, rather than with the issue, which drops them for a
+// token without push access.
+async function labelDashboard(issues, core, repo, issue, labels) {
+  const have = new Set((issue.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name)));
+  const add = [];
+  for (const name of labels.filter((label) => !have.has(label))) {
+    try {
+      await issues.rest.issues.getLabel({ ...repo, name });
+      add.push(name);
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+      core.info(`The repository has no label ${name}, so the dashboard doesn't get it.`);
+    }
+  }
+  if (!add.length) return;
+  await issues.rest.issues.addLabels({ ...repo, issue_number: issue.number, labels: add });
+  core.info(`Labeled the dashboard with ${add.join(', ')}.`);
+}
+
+// The issue types a repository can use come from its organization; a repository a user owns has
+// none. They are read, and set, through GraphQL: REST sets a type only with push access, and
+// drops it silently otherwise.
+const ISSUE_TYPES = `query($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    issueTypes(first: 100) { nodes { id name isEnabled } }
+  }
+}`;
+
+const SET_ISSUE_TYPE = `mutation($issueId: ID!, $issueTypeId: ID!) {
+  updateIssueIssueType(input: { issueId: $issueId, issueTypeId: $issueTypeId }) {
+    issue { issueType { name } }
+  }
+}`;
+
+// Sets the issue type, when the issue has another or none and the repository has one of that name,
+// regardless of case, as GitHub matches type names.
+async function typeDashboard(issues, core, repo, issue, name) {
+  const same = (other) => typeof other === 'string' && other.toLowerCase() === name.toLowerCase();
+  if (same(issue.type?.name)) return;
+  const data = await issues.graphql(ISSUE_TYPES, { owner: repo.owner, repo: repo.repo });
+  const type = (data?.repository?.issueTypes?.nodes ?? []).find((node) => node && node.isEnabled !== false && same(node.name));
+  if (!type) {
+    core.info(`The repository has no issue type ${name}, so the dashboard doesn't get it.`);
+    return;
+  }
+  const result = await issues.graphql(SET_ISSUE_TYPE, { issueId: issue.node_id, issueTypeId: type.id });
+  const set = result?.updateIssueIssueType?.issue?.issueType?.name;
+  if (!same(set)) {
+    core.warning(`GitHub didn't set the issue type ${type.name} on the dashboard.`);
+    return;
+  }
+  core.info(`Set the dashboard's issue type to ${type.name}.`);
+}
+
 // Opens or rewrites the dashboard. A failure only warns: the sync itself is done.
 // `github` reads the repository's root; `issues` reads and writes the issue, and may hold a token
 // of its own.
@@ -254,15 +314,26 @@ async function updateDashboard({ github, issues = github, core, repo, inputs, re
       core.info(`Dry run: the dashboard, "${title}", would read:\n${body}`);
       return;
     }
-    const issue = await findDashboard(issues, repo);
+    let issue = await findDashboard(issues, repo);
     if (!issue) {
-      const { data } = await issues.rest.issues.create({ ...repo, title, body });
-      core.notice(`Opened the dashboard: ${data.html_url}`);
+      ({ data: issue } = await issues.rest.issues.create({ ...repo, title, body }));
+      core.notice(`Opened the dashboard: ${issue.html_url}`);
     } else if (issue.body !== body || issue.title !== title) {
       await issues.rest.issues.update({ ...repo, issue_number: issue.number, title, body });
       core.info(`Updated the dashboard: ${issue.html_url}`);
     } else {
       core.info(`The dashboard is up to date: ${issue.html_url}`);
+    }
+    // Apart from the issue itself: a label or type that can't be set leaves the dashboard as it is.
+    try {
+      if (inputs.dashboardLabels.length) await labelDashboard(issues, core, repo, issue, inputs.dashboardLabels);
+    } catch (error) {
+      core.warning(`Couldn't label the dashboard: ${error.message}`);
+    }
+    try {
+      if (inputs.dashboardType) await typeDashboard(issues, core, repo, issue, inputs.dashboardType);
+    } catch (error) {
+      core.warning(`Couldn't set the dashboard's issue type: ${error.message}`);
     }
   } catch (error) {
     const hint = [403, 404].includes(error?.status) ? ' The dashboard token, or github-token without one, needs issues write on this repository.' : '';

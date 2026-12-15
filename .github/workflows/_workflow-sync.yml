@@ -66,7 +66,9 @@ name: Sync
 #   which of the source's workflow templates the repository is enrolled in, with the ones its
 #   files suggest. A repository turns it off with its WORKFLOW_SYNC_DASHBOARD variable set to
 #   false. The issue is written with a token of its own, so the sync's token needs no issues
-#   write, and a dashboard that can't get one is a warning while the sync goes on.
+#   write, and a dashboard that can't get one is a warning while the sync goes on. The issue
+#   carries the maintenance label and the Dashboard issue type, each where the repository and the
+#   org have it.
 #
 # The action runs with `uses: $/`, which resolves to this repository at the commit this workflow
 # runs at, wherever it was called from. `./` would resolve to the caller's checkout instead.
@@ -218,3 +220,5 @@ jobs:
           labels: workflows
           dashboard: ${{ steps.dashboard-sts.outcome == 'success' }}
           dashboard-token: ${{ steps.dashboard-sts.outputs.token }}
+          dashboard-labels: maintenance
+          dashboard-type: Dashboard

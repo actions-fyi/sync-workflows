@@ -129,7 +129,13 @@ The issue is found by a marker in its body, among the open issues an app opened,
 person writes that quotes the marker is never taken over. Its body has nothing that changes from
 run to run, so it is only edited when what it shows changes. It is opened when there is none:
 closing it only makes the next run open another, so a repository that doesn't want one turns
-`dashboard` off. A dry run writes no issue and logs the body. The issue needs a token with issues
+`dashboard` off. A dry run writes no issue and logs the body.
+
+With `dashboard-labels` and `dashboard-type`, the issue also carries those labels and that issue
+type, each only where it exists: a label the repository doesn't have is skipped rather than
+created, and so is an issue type its organization doesn't have. They are added whenever the issue
+lacks them, so one a person takes off comes back with the next run. Labels need issues write; the
+issue type is set through GraphQL, which needs the same. The issue needs a token with issues
 write: `dashboard-token`, or `github-token` without one. When GitHub refuses, that is a warning,
 and the sync is done all the same.
 
@@ -178,6 +184,8 @@ The token needs contents, pull requests and workflows write on the repository, a
 | `auto-merge` | | `merge`, `squash` or `rebase`: turn on auto-merge for the pull request with that method, unless it adds a workflow or a file. Empty leaves it off. |
 | `dashboard` | `false` | Keep a dashboard issue of the synced files and the enrolled templates; see above. Needs issues write. |
 | `dashboard-title` | `Workflow Sync Dashboard` | The dashboard issue's title. |
+| `dashboard-labels` | | Labels the dashboard issue carries, where the repository has them. |
+| `dashboard-type` | | The dashboard issue's issue type, where the organization has it. |
 | `dashboard-token` | | A token for the dashboard's issue alone. Empty means `github-token`. |
 
 | Output | |
@@ -258,6 +266,8 @@ it:
 - removes the workflows the source has retired, which its `RETIRED` list names;
 - keeps the dashboard issue, unless the repository's `WORKFLOW_SYNC_DASHBOARD` variable is
   `false`. It is written with a token of its own, so a dashboard that can't get one only warns.
+  It carries the `maintenance` label and the `Dashboard` issue type, where the repository and the
+  organization have them.
 
 A repository keeps a workflow out, or keeps its own policy, by naming it in its
 `WORKFLOW_SYNC_EXCLUDE` variable: workflow file names and the policy's path, separated by commas

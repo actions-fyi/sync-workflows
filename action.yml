@@ -154,6 +154,20 @@ inputs:
     description: The dashboard issue's title. Empty means "Workflow Sync Dashboard".
     required: false
     default: ""
+  dashboard-labels:
+    description: >-
+      Labels the dashboard issue carries, separated by newlines or commas, e.g. maintenance. Each is
+      added when the issue lacks it and the repository has it; one the repository doesn't have is
+      skipped.
+    required: false
+    default: ""
+  dashboard-type:
+    description: >-
+      The issue type the dashboard issue has, e.g. Dashboard. It is set when the issue has another or
+      none and the repository's organization has a type of that name, regardless of case; otherwise
+      it is skipped.
+    required: false
+    default: ""
   dashboard-token:
     description: >-
       A token for the dashboard's issue alone, e.g. one with only issues write. Empty means
@@ -215,6 +229,8 @@ runs:
         SYNC_AUTO_MERGE: ${{ inputs.auto-merge }}
         SYNC_DASHBOARD: ${{ inputs.dashboard }}
         SYNC_DASHBOARD_TITLE: ${{ inputs.dashboard-title }}
+        SYNC_DASHBOARD_LABELS: ${{ inputs.dashboard-labels }}
+        SYNC_DASHBOARD_TYPE: ${{ inputs.dashboard-type }}
         SYNC_DASHBOARD_TOKEN: ${{ inputs.dashboard-token }}
       with:
         github-token: ${{ inputs.github-token }}

@@ -23,6 +23,10 @@ interface:
       required: false
       default: 'false'
       description: "Keep a dashboard issue in the repository: the state of the sync, every synced workflow and file, and which of the source's workflow templates the repository is enrolled in, with the ones whose filePatterns match its files suggested. It is opened when there is none and only edited when what it shows changes. A dry run logs it instead. Needs issues write; when GitHub refuses, that is a warning."
+    dashboard-labels:
+      required: false
+      default: ''
+      description: Labels the dashboard issue carries, separated by newlines or commas, e.g. maintenance. Each is added when the issue lacks it and the repository has it; one the repository doesn't have is skipped.
     dashboard-title:
       required: false
       default: ''
@@ -31,6 +35,10 @@ interface:
       required: false
       default: ''
       description: A token for the dashboard's issue alone, e.g. one with only issues write. Empty means github-token, which then needs issues write too.
+    dashboard-type:
+      required: false
+      default: ''
+      description: The issue type the dashboard issue has, e.g. Dashboard. It is set when the issue has another or none and the repository's organization has a type of that name, regardless of case; otherwise it is skipped.
     dry-run:
       required: false
       default: 'false'
@@ -116,7 +124,9 @@ consumers:
       - add
       - auto-merge
       - dashboard
+      - dashboard-labels
       - dashboard-token
+      - dashboard-type
       - dry-run
       - exclude
       - files
