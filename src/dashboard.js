@@ -42,7 +42,8 @@ const HELD = {
 
 // Text for a table cell: one line, and no | to end the cell early.
 function cell(text) {
-  return String(text).replace(/\s*[\r\n]+\s*/g, ' ').replace(/\|/g, '\\|');
+  const lines = String(text).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+  return lines.join(' ').replace(/\|/g, '\\|');
 }
 
 function code(text) {
@@ -195,7 +196,9 @@ function dashboardBody(report, inputs, { rootFiles = [], templateProperties = ne
     for (const removal of report.removals) out.push(`| ${code(removal.name)} | 🗑️ Removed in ${pull} |`);
   }
 
-  const own = [...report.existing.keys()].filter((name) => !report.source.has(name) && !report.removals.some((removal) => removal.name === name)).sort();
+  const own = [...report.existing.keys()].filter((name) => !report.source.has(name) && !report.removals.some((removal) => removal.name === name));
+  // By code unit, as the source's names are listed.
+  own.sort((a, b) => (a < b ? -1 : Number(a > b)));
   if (own.length) {
     out.push('', '## Not synced', '', `Only this repository has these, so the sync never touches them: ${own.map(code).join(', ')}.`);
   }

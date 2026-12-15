@@ -24,7 +24,7 @@ const SOURCE = {
   [`${W}/codeql.yml`]: 'name: CodeQL\n',
   [`${W}/zizmor.yml`]: 'name: Audit\n',
   [`${T}/go.yml`]: 'name: Go\non:\n  push:\n    branches: [$default-branch]\n',
-  [`${T}/go.properties.json`]: JSON.stringify({ name: 'Go Tests', description: 'Check the Go | modules.', filePatterns: ['^go\\.(mod|work)$'] }),
+  [`${T}/go.properties.json`]: JSON.stringify({ name: 'Go Tests', description: 'Check the Go |\n\n  \r\n modules.', filePatterns: ['^go\\.(mod|work)$'] }),
   [`${T}/typescript.yml`]: 'name: TypeScript\n',
   [`${T}/typescript.properties.json`]: JSON.stringify({ name: 'TypeScript Tests', filePatterns: ['^package\\.json$', '(['] }),
   [`${T}/oxfmt.yml`]: 'name: oxfmt\n',
