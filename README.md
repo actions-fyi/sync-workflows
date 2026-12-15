@@ -226,7 +226,12 @@ on:
 permissions: {}
 jobs:
   workflows:
-    if: github.event_name != 'push'
+    if: >-
+      github.event_name != 'push'
+      || (github.repository != 'actions-fyi/.github'
+        && (contains(github.event.head_commit.message, 'ci: sync workflows from actions-fyi/.github')
+          || contains(join(github.event.head_commit.added, ' '), '.github/workflows/')
+          || contains(join(github.event.head_commit.removed, ' '), '.github/workflows/')))
     permissions:
       contents: read
       id-token: write
@@ -261,7 +266,12 @@ or newlines.
 **`_workflow-sync-dispatch.yml`** sends the `workflow-sync` event to the org's repositories, so a change to
 the source doesn't wait for their daily run. Only the source runs it: on a push to its `main` that
 changes a workflow, a workflow template or the firewall policy. In every other repository a push that changes a
-workflow starts the run, and both jobs skip.
+workflow starts the run, and the dispatch job skips. The workflows job syncs on it only when the
+push merged a sync pull request, recognized by its title in the head commit's message, which a
+squash, a rebase and a merge commit all keep, or when its head commit added or removed a workflow,
+as enrolling in a workflow template does. Those are what change the dashboard, which would
+otherwise show the merged pull request as open, or the template as not enrolled, until the next
+daily run. A push that only edits a workflow, such as Renovate's, skips.
 
 Both get their token from Octo STS, whose trust policies are in `.github/chainguard` of
 `actions-fyi/.github` and name the shared workflow by its `job_workflow_ref`:

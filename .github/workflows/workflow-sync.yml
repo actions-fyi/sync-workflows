@@ -7,11 +7,21 @@ name: Sync
 #
 # This mirrors workflow-sync.yml of actions-fyi/.github, which calls the same workflow by its
 # release tag instead of `$/`. That is why this copy is excluded from the sync.
+#
+# A push to main runs the sync only when it merged a sync pull request, or added or removed a
+# workflow, so the dashboard issue doesn't show a merged pull request as open until the next daily
+# run. A push that only edits a workflow, such as Renovate's, skips. See the copy in
+# actions-fyi/.github.
 on:
   schedule:
     - cron: "43 3 * * *"
   repository_dispatch:
     types: [workflow-sync]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/*.yml
+      - .github/workflows/*.yaml
   workflow_dispatch:
     inputs:
       dry-run:
@@ -29,12 +39,17 @@ jobs:
   workflows:
     name: Workflows
     # Not in a fork: Octo STS grants the sync token only to the org's repositories.
-    if: github.repository_owner == 'actions-fyi'
+    if: >-
+      github.repository_owner == 'actions-fyi'
+      && (github.event_name != 'push'
+        || contains(github.event.head_commit.message, 'ci: sync workflows from actions-fyi/.github')
+        || contains(join(github.event.head_commit.added, ' '), '.github/workflows/')
+        || contains(join(github.event.head_commit.removed, ' '), '.github/workflows/'))
     # What the workflows job of _workflow-sync.yml declares; a called job can't get more.
     permissions:
       contents: read # Declared by the workflows job
       id-token: write # Exchange the job's OIDC token with Octo STS
     uses: $/.github/workflows/_workflow-sync.yml
     with:
-      dry-run: ${{ inputs.dry-run || false }} # Empty on schedule and repository_dispatch
-      force: ${{ inputs.force || false }} # Empty on schedule and repository_dispatch
+      dry-run: ${{ inputs.dry-run || false }} # Empty on push, schedule and repository_dispatch
+      force: ${{ inputs.force || false }} # Empty on push, schedule and repository_dispatch
