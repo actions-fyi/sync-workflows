@@ -205,24 +205,31 @@ test('with dashboard-token, the issue is written with that token, and the reposi
 });
 
 const LABELED = { SYNC_DASHBOARD_LABELS: 'maintenance', SYNC_DASHBOARD_TYPE: 'Dashboard' };
-const callNames = (github) => github.calls.map((call) => call.name);
+// The GraphQL requests for the dashboard's labels and issue type.
+const meta = (github) => github.calls.filter((call) => ['lookUpIssueMeta', 'decorateIssue'].includes(call.name));
 
-test('the dashboard gets the label and the issue type, once, where the repository has them', async (t) => {
-  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, labels: ['maintenance'], issueTypes: ['Bug', 'Dashboard'] });
+test('the dashboard gets the label and the issue type in one lookup and one mutation, once', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, labels: ['Maintenance', 'other'], issueTypes: ['Bug', 'Dashboard'] });
   const { core } = await run(t, { github, source: SOURCE, ...LABELED });
   assert.deepEqual(core.warnings, []);
   const [issue] = github.issues;
-  assert.deepEqual(issue.labels.map((label) => label.name), ['maintenance']);
+  // GitHub matches label names regardless of case, and the label keeps the repository's spelling.
+  assert.deepEqual(issue.labels.map((label) => label.name), ['Maintenance']);
   assert.equal(issue.type.name, 'Dashboard');
-  assert.deepEqual(github.calls.find((call) => call.name === 'setIssueType'), { name: 'setIssueType', issueId: issue.node_id, issueTypeId: 'IT_Dashboard' });
+  assert.deepEqual(meta(github), [
+    { name: 'lookUpIssueMeta', labels: ['maintenance'], types: true },
+    { name: 'decorateIssue', issueId: issue.node_id, labelIds: ['LA_Maintenance'], issueTypeId: 'IT_Dashboard' },
+  ]);
+  assert.ok(core.logs.includes('Labeled the dashboard with Maintenance.'));
+  assert.ok(core.logs.includes("Set the dashboard's issue type to Dashboard."));
 
-  // It has both, so the next run neither looks them up nor sets them.
+  // It has both, so the next run asks nothing.
   github.calls.length = 0;
   await run(t, { github, source: SOURCE, ...LABELED });
-  assert.deepEqual(callNames(github).filter((name) => /Label|IssueType/.test(name)), []);
+  assert.deepEqual(meta(github), []);
 });
 
-test('a label or an issue type the repository lacks is skipped without a warning', async (t) => {
+test('a label or an issue type the repository lacks is skipped without a warning or a mutation', async (t) => {
   for (const issueTypes of [['Bug'], null]) {
     const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, issueTypes });
     const { core } = await run(t, { github, source: SOURCE, ...LABELED });
@@ -232,41 +239,81 @@ test('a label or an issue type the repository lacks is skipped without a warning
     assert.equal(github.issues[0].type, null);
     assert.ok(core.logs.includes("The repository has no label maintenance, so the dashboard doesn't get it."));
     assert.ok(core.logs.includes("The repository has no issue type Dashboard, so the dashboard doesn't get it."));
-    assert.equal(callNames(github).includes('addLabels'), false);
-    assert.equal(callNames(github).includes('setIssueType'), false);
+    assert.deepEqual(meta(github).map((call) => call.name), ['lookUpIssueMeta']);
   }
 });
 
-test('a label or an issue type taken off the dashboard comes back, and a type matches regardless of case', async (t) => {
-  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, labels: ['maintenance', 'other'], issueTypes: ['Task', 'dashboard'] });
-  await run(t, { github, source: SOURCE, ...LABELED });
+test('only what the dashboard lacks is looked up and set, so a label or type taken off comes back', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, labels: ['maintenance', 'ci'], issueTypes: ['Task', 'dashboard'] });
+  await run(t, { github, source: SOURCE, SYNC_DASHBOARD_LABELS: 'maintenance, ci', SYNC_DASHBOARD_TYPE: 'Dashboard' });
   const [issue] = github.issues;
   assert.equal(issue.type.name, 'dashboard');
-  issue.labels = [{ name: 'other' }];
+
+  issue.labels = [{ name: 'ci' }];
+  github.calls.length = 0;
+  await run(t, { github, source: SOURCE, SYNC_DASHBOARD_LABELS: 'maintenance, ci', SYNC_DASHBOARD_TYPE: 'Dashboard' });
+  assert.deepEqual(meta(github), [
+    { name: 'lookUpIssueMeta', labels: ['maintenance'], types: false },
+    { name: 'decorateIssue', issueId: issue.node_id, labelIds: ['LA_maintenance'], issueTypeId: undefined },
+  ]);
+
   issue.type = { id: 'IT_Task', name: 'Task' };
   github.calls.length = 0;
-  await run(t, { github, source: SOURCE, ...LABELED });
-  assert.deepEqual(callNames(github).filter((name) => /Issue$|addLabels|setIssueType/.test(name)), ['addLabels', 'setIssueType']);
-  assert.deepEqual(issue.labels.map((label) => label.name), ['other', 'maintenance']);
+  await run(t, { github, source: SOURCE, SYNC_DASHBOARD_LABELS: 'maintenance, ci', SYNC_DASHBOARD_TYPE: 'Dashboard' });
+  assert.deepEqual(meta(github), [
+    { name: 'lookUpIssueMeta', labels: [], types: true },
+    { name: 'decorateIssue', issueId: issue.node_id, labelIds: undefined, issueTypeId: 'IT_dashboard' },
+  ]);
+  assert.deepEqual(issue.labels.map((label) => label.name).sort(), ['ci', 'maintenance']);
   assert.equal(issue.type.name, 'dashboard');
 });
 
-test('a label or an issue type GitHub refuses is a warning, and the dashboard is still written', async (t) => {
+test('a refused label or issue type is a warning that names which, and the other is still set', async (t) => {
   const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: Old\n' }, labels: ['maintenance'], issueTypes: ['Dashboard'] });
-  github.labelError = httpError(403, 'Resource not accessible by integration');
-  github.issueTypeError = new Error('Resource not accessible by integration');
+  github.issueTypeError = 'Resource not accessible by integration';
   const { result, core } = await run(t, { github, source: SOURCE, ...LABELED });
   assert.equal(result, 'created');
   assert.deepEqual(core.failed, []);
-  assert.equal(github.issues.length, 1);
-  assert.match(core.warnings.join('\n'), /Couldn't label the dashboard: Resource not accessible/);
-  assert.match(core.warnings.join('\n'), /Couldn't set the dashboard's issue type: Resource not accessible/);
+  assert.deepEqual(core.warnings, ["Couldn't set the dashboard's issue type to Dashboard: Resource not accessible by integration"]);
+  assert.deepEqual(github.issues[0].labels.map((label) => label.name), ['maintenance']);
+
+  const other = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: Old\n' }, labels: ['maintenance'], issueTypes: ['Dashboard'] });
+  other.issueLabelError = 'Resource not accessible by integration';
+  const { core: second } = await run(t, { github: other, source: SOURCE, ...LABELED });
+  assert.deepEqual(second.warnings, ["Couldn't label the dashboard with maintenance: Resource not accessible by integration"]);
+  assert.equal(other.issues[0].type.name, 'Dashboard');
 });
 
-test('without dashboard-labels and dashboard-type, no label or issue type is looked up', async (t) => {
+test('a lookup or a mutation that fails outright is a warning, and the dashboard is still written', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: Old\n' }, labels: ['maintenance'], issueTypes: ['Dashboard'] });
+  const graphql = github.graphql;
+  github.graphql = async (query, variables) => {
+    if (/^query/.test(query.trim())) throw new Error('Something went wrong');
+    return graphql(query, variables);
+  };
+  const { result, core } = await run(t, { github, source: SOURCE, ...LABELED });
+  assert.equal(result, 'created');
+  assert.equal(github.issues.length, 1);
+  assert.deepEqual(core.warnings, ["Couldn't look up the dashboard's labels and issue type: Something went wrong"]);
+
+  // A failure without GraphQL errors, such as a network one, fails both.
+  const other = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: Old\n' }, labels: ['maintenance'], issueTypes: ['Dashboard'] });
+  const otherGraphql = other.graphql;
+  other.graphql = async (query, variables) => {
+    if (/^mutation/.test(query.trim())) throw new Error('socket hang up');
+    return otherGraphql(query, variables);
+  };
+  const { core: second } = await run(t, { github: other, source: SOURCE, ...LABELED });
+  assert.deepEqual(second.warnings, [
+    "Couldn't label the dashboard with maintenance: socket hang up",
+    "Couldn't set the dashboard's issue type to Dashboard: socket hang up",
+  ]);
+});
+
+test('without dashboard-labels and dashboard-type, nothing is looked up', async (t) => {
   const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, labels: ['maintenance'], issueTypes: ['Dashboard'] });
   await run(t, { github, source: SOURCE });
-  assert.deepEqual(callNames(github).filter((name) => /Label|IssueType/.test(name)), []);
+  assert.deepEqual(meta(github), []);
   assert.equal(github.issues[0].type, null);
   const { core } = await run(t, { github, source: SOURCE, SYNC_DASHBOARD_LABELS: 'x'.repeat(51) });
   assert.match(core.failed[0], /dashboard-labels lists "x+", which is longer than a label name can be/);

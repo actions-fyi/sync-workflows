@@ -126,18 +126,20 @@ It shows:
 - **Not synced**: the workflows only the repository has, which the sync never touches.
 
 The issue is found by a marker in its body, among the open issues an app opened, so an issue a
-person writes that quotes the marker is never taken over. Its body has nothing that changes from
-run to run, so it is only edited when what it shows changes. It is opened when there is none:
-closing it only makes the next run open another, so a repository that doesn't want one turns
-`dashboard` off. A dry run writes no issue and logs the body.
+person writes that quotes the marker is never taken over. Its body has nothing that changes from run
+to run, so it is only edited when what it shows changes. It is opened when there is none: closing it
+only makes the next run open another, so a repository that doesn't want one turns `dashboard` off. A
+dry run writes no issue and logs the body. The issue needs a token with issues write:
+`dashboard-token`, or `github-token` without one. When GitHub refuses, that is a warning, and the
+sync is done all the same.
 
 With `dashboard-labels` and `dashboard-type`, the issue also carries those labels and that issue
-type, each only where it exists: a label the repository doesn't have is skipped rather than
-created, and so is an issue type its organization doesn't have. They are added whenever the issue
-lacks them, so one a person takes off comes back with the next run. Labels need issues write; the
-issue type is set through GraphQL, which needs the same. The issue needs a token with issues
-write: `dashboard-token`, or `github-token` without one. When GitHub refuses, that is a warning,
-and the sync is done all the same.
+type, each only where it exists: a label the repository doesn't have is skipped rather than created,
+and so is an issue type its organization doesn't have. They are added whenever the issue lacks them,
+so one a person takes off comes back with the next run. Both go through GraphQL rather than REST,
+which drops them silently for a token without push access: one query looks up what the issue lacks,
+and one mutation adds it, only when it lacks something. A refusal is a warning that names the label
+or the type.
 
 ## Usage
 

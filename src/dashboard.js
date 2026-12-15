@@ -23,7 +23,8 @@
 // The issue carries the labels of dashboard-labels and the issue type of dashboard-type, each only
 // where the repository has it: a label it lacks would otherwise be created, and an issue type is
 // the organization's. They are added when the issue lacks them, on every run, so one a person
-// removes comes back; neither input is set by default.
+// removes comes back; neither input is set by default. Both go through GraphQL; see
+// decorateDashboard.
 //
 // The issue is found by its marker among the repository's open issues opened by an app, so an
 // issue a person writes with the marker in it is never taken over. It is opened when there is
@@ -242,59 +243,108 @@ async function listRootFiles(github, repo, ref) {
   }
 }
 
-// Adds the labels the issue lacks, of those the repository has. Labels are added through their own
-// endpoint, which issues write is enough for, rather than with the issue, which drops them for a
-// token without push access.
-async function labelDashboard(issues, core, repo, issue, labels) {
-  const have = new Set((issue.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name)));
-  const add = [];
-  for (const name of labels.filter((label) => !have.has(label))) {
-    try {
-      await issues.rest.issues.getLabel({ ...repo, name });
-      add.push(name);
-    } catch (error) {
-      if (error?.status !== 404) throw error;
-      core.info(`The repository has no label ${name}, so the dashboard doesn't get it.`);
-    }
+// The labels and the issue type go through GraphQL: REST sets either on an issue only with push
+// access, and drops them silently otherwise, which an issues-only token may lack. Issue types come
+// from the repository's organization; a repository a user owns has none.
+//
+// Nothing is asked when the issue has every label and the type already. Otherwise one query looks
+// up the labels it lacks, by name, and the repository's issue types, and one mutation adds the
+// labels the repository has and sets the type. Each is a field of its own in the mutation, so a
+// refusal names which of them failed.
+
+const lower = (text) => String(text).toLowerCase();
+
+// The fields of a GraphQL request that failed, by their alias, from the error Octokit throws, and
+// the data of the rest. An error that isn't GraphQL's, such as a network one, fails every field.
+function failures(error, fields) {
+  const errors = Array.isArray(error?.errors) ? error.errors : [];
+  const failed = new Map();
+  for (const entry of errors) {
+    const field = entry?.path?.[0];
+    if (fields.includes(field)) failed.set(field, entry.message);
   }
-  if (!add.length) return;
-  await issues.rest.issues.addLabels({ ...repo, issue_number: issue.number, labels: add });
-  core.info(`Labeled the dashboard with ${add.join(', ')}.`);
+  if (!failed.size) for (const field of fields) failed.set(field, error?.message ?? String(error));
+  return { failed, data: error?.data ?? {} };
 }
 
-// The issue types a repository can use come from its organization; a repository a user owns has
-// none. They are read, and set, through GraphQL: REST sets a type only with push access, and
-// drops it silently otherwise.
-const ISSUE_TYPES = `query($owner: String!, $repo: String!) {
+async function decorateDashboard(issues, core, repo, issue, { dashboardLabels, dashboardType }) {
+  const have = new Set((issue.labels ?? []).map((label) => lower(typeof label === 'string' ? label : label.name)));
+  const missing = dashboardLabels.filter((name) => !have.has(lower(name)));
+  const wantsType = Boolean(dashboardType) && lower(issue.type?.name ?? '') !== lower(dashboardType);
+  if (!missing.length && !wantsType) return;
+
+  // The label names are variables, never part of the query's text.
+  const variables = { owner: repo.owner, repo: repo.repo };
+  const definitions = ['$owner: String!', '$repo: String!'];
+  const fields = missing.map((name, index) => {
+    variables[`label${index}`] = name;
+    definitions.push(`$label${index}: String!`);
+    return `label${index}: label(name: $label${index}) { id name }`;
+  });
+  if (wantsType) fields.push('issueTypes(first: 100) { nodes { id name isEnabled } }');
+  let repository;
+  try {
+    ({ repository } = await issues.graphql(`query(${definitions.join(', ')}) {
   repository(owner: $owner, name: $repo) {
-    issueTypes(first: 100) { nodes { id name isEnabled } }
+    ${fields.join('\n    ')}
   }
-}`;
-
-const SET_ISSUE_TYPE = `mutation($issueId: ID!, $issueTypeId: ID!) {
-  updateIssueIssueType(input: { issueId: $issueId, issueTypeId: $issueTypeId }) {
-    issue { issueType { name } }
-  }
-}`;
-
-// Sets the issue type, when the issue has another or none and the repository has one of that name,
-// regardless of case, as GitHub matches type names.
-async function typeDashboard(issues, core, repo, issue, name) {
-  const same = (other) => typeof other === 'string' && other.toLowerCase() === name.toLowerCase();
-  if (same(issue.type?.name)) return;
-  const data = await issues.graphql(ISSUE_TYPES, { owner: repo.owner, repo: repo.repo });
-  const type = (data?.repository?.issueTypes?.nodes ?? []).find((node) => node && node.isEnabled !== false && same(node.name));
-  if (!type) {
-    core.info(`The repository has no issue type ${name}, so the dashboard doesn't get it.`);
+}`, variables));
+  } catch (error) {
+    core.warning(`Couldn't look up the dashboard's labels and issue type: ${error.message}`);
     return;
   }
-  const result = await issues.graphql(SET_ISSUE_TYPE, { issueId: issue.node_id, issueTypeId: type.id });
-  const set = result?.updateIssueIssueType?.issue?.issueType?.name;
-  if (!same(set)) {
-    core.warning(`GitHub didn't set the issue type ${type.name} on the dashboard.`);
-    return;
+
+  const labels = [];
+  missing.forEach((name, index) => {
+    const label = repository?.[`label${index}`];
+    if (label?.id) labels.push(label);
+    else core.info(`The repository has no label ${name}, so the dashboard doesn't get it.`);
+  });
+  let type = null;
+  if (wantsType) {
+    type = (repository?.issueTypes?.nodes ?? []).find((node) => node && node.isEnabled !== false && lower(node.name) === lower(dashboardType)) ?? null;
+    if (!type) core.info(`The repository has no issue type ${dashboardType}, so the dashboard doesn't get it.`);
   }
-  core.info(`Set the dashboard's issue type to ${type.name}.`);
+  if (!labels.length && !type) return;
+
+  const mutationVariables = { issueId: issue.node_id };
+  const mutationDefinitions = ['$issueId: ID!'];
+  const mutations = [];
+  if (labels.length) {
+    mutationVariables.labelIds = labels.map((label) => label.id);
+    mutationDefinitions.push('$labelIds: [ID!]!');
+    mutations.push('labels: addLabelsToLabelable(input: { labelableId: $issueId, labelIds: $labelIds }) { clientMutationId }');
+  }
+  if (type) {
+    mutationVariables.issueTypeId = type.id;
+    mutationDefinitions.push('$issueTypeId: ID!');
+    mutations.push('type: updateIssueIssueType(input: { issueId: $issueId, issueTypeId: $issueTypeId }) { issue { issueType { name } } }');
+  }
+  const aliases = mutations.map((mutation) => mutation.slice(0, mutation.indexOf(':')));
+  let data;
+  let failed = new Map();
+  try {
+    data = await issues.graphql(`mutation(${mutationDefinitions.join(', ')}) {
+  ${mutations.join('\n  ')}
+}`, mutationVariables);
+  } catch (error) {
+    ({ failed, data } = failures(error, aliases));
+  }
+
+  if (labels.length) {
+    const names = labels.map((label) => label.name).join(', ');
+    if (failed.has('labels')) core.warning(`Couldn't label the dashboard with ${names}: ${failed.get('labels')}`);
+    else core.info(`Labeled the dashboard with ${names}.`);
+  }
+  if (type) {
+    if (failed.has('type')) {
+      core.warning(`Couldn't set the dashboard's issue type to ${type.name}: ${failed.get('type')}`);
+    } else if (lower(data?.type?.issue?.issueType?.name ?? '') === lower(type.name)) {
+      core.info(`Set the dashboard's issue type to ${type.name}.`);
+    } else {
+      core.warning(`GitHub didn't set the issue type ${type.name} on the dashboard.`);
+    }
+  }
 }
 
 // Opens or rewrites the dashboard. A failure only warns: the sync itself is done.
@@ -324,17 +374,8 @@ async function updateDashboard({ github, issues = github, core, repo, inputs, re
     } else {
       core.info(`The dashboard is up to date: ${issue.html_url}`);
     }
-    // Apart from the issue itself: a label or type that can't be set leaves the dashboard as it is.
-    try {
-      if (inputs.dashboardLabels.length) await labelDashboard(issues, core, repo, issue, inputs.dashboardLabels);
-    } catch (error) {
-      core.warning(`Couldn't label the dashboard: ${error.message}`);
-    }
-    try {
-      if (inputs.dashboardType) await typeDashboard(issues, core, repo, issue, inputs.dashboardType);
-    } catch (error) {
-      core.warning(`Couldn't set the dashboard's issue type: ${error.message}`);
-    }
+    // Apart from the issue itself: a label or type that can't be set only warns.
+    await decorateDashboard(issues, core, repo, issue, inputs);
   } catch (error) {
     const hint = [403, 404].includes(error?.status) ? ' The dashboard token, or github-token without one, needs issues write on this repository.' : '';
     core.warning(`Couldn't update the dashboard: ${error.message}${hint}`);
