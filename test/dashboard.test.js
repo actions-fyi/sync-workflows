@@ -88,7 +88,10 @@ test('the dashboard shows what the open pull request updates, adds and removes, 
   assert.ok(row(body, `zizmor.yml`).includes(`➕ Added in ${pull}`));
   assert.ok(row(body, `retired.yml`).includes(`🗑️ Removed in ${pull}`));
   assert.doesNotMatch(body, /Not synced/);
-  assert.match(body, /Enrolled in 0 of 3\./);
+  // Without go.mod or package.json, only the template without filePatterns is for this repository.
+  assert.match(body, /Enrolled in 0 of 1\. 2 more aren't shown, as their filePatterns or conditions don't match this repository\./);
+  assert.equal(row(body, 'go.yml'), undefined);
+  assert.match(row(body, 'oxfmt.yml'), /\| Not enrolled \|$/);
 
   // Once it merges and the sync closes nothing, the dashboard says so.
   github.refs.set('main', github.refs.get('sync/workflows'));
@@ -202,6 +205,95 @@ test('with dashboard-token, the issue is written with that token, and the reposi
   assert.equal(github.issues.length, 0);
   // The root listing came from the sync's token: go.mod suggests the Go template.
   assert.match(dashboard.issues[0].body, /💡 Not enrolled, but this repository has `go\.mod`/);
+});
+
+// A template whose .properties.json says which repositories it is for.
+const template = (properties) => ({ yml: 'name: T\n', json: JSON.stringify(properties) });
+function conditioned(templates) {
+  const source = { [`${W}/codeql.yml`]: 'name: CodeQL\n' };
+  for (const [name, { yml, json }] of Object.entries(templates)) Object.assign(source, { [`${T}/${name}.yml`]: yml, [`${T}/${name}.properties.json`]: json });
+  return source;
+}
+const properties = (github) => github.calls.filter((call) => call.name === 'getPropertyValues').length;
+
+test("only the templates whose filePatterns and conditions match the repository are shown, and enrolled ones always", async (t) => {
+  const source = conditioned({
+    // repository_name: one include pattern, regardless of case, and no exclude.
+    infra: template({ name: 'Infra', conditions: { repository_name: { include: ['nope', 'AP?'] } } }),
+    docs: template({ name: 'Docs', conditions: { repository_name: { include: ['~ALL'], exclude: ['a*'] } } }),
+    // repository_property: every include entry, a multi-select by any of its values, and no exclude.
+    release: template({
+      name: 'Release',
+      conditions: { repository_property: { include: [{ name: 'kind', property_values: ['service', 'cli'] }, { name: 'topics', property_values: ['web'] }], exclude: [{ name: 'topics', property_values: ['archived'] }] } },
+    }),
+    archive: template({ name: 'Archive', conditions: { repository_property: { include: [{ name: 'kind', property_values: ['cli'] }], exclude: [{ name: 'topics', property_values: ['go'] }] } } }),
+    // filePatterns and conditions both have to match.
+    go: template({ name: 'Go', filePatterns: ['^go\\.mod$'], conditions: { repository_property: { include: [{ name: 'kind', property_values: ['service'] }] } } }),
+    ts: template({ name: 'TS', filePatterns: ['^package\\.json$'], conditions: { repository_name: { include: ['app'] } } }),
+    // Enrolled, so shown although its conditions don't match.
+    web: template({ name: 'Web', conditions: { repository_name: { include: ['other'] } } }),
+  });
+  const github = mockGithub({
+    files: { [`${W}/codeql.yml`]: 'name: CodeQL\n', [`${W}/web.yml`]: 'name: T\n', 'go.mod': '', 'package.json': '{}' },
+    properties: { kind: 'cli', topics: ['go', 'web'], empty: null },
+  });
+  const { core } = await run(t, { github, source });
+  assert.deepEqual(core.warnings, []);
+  const { body } = github.issues[0];
+  assert.match(body, /Enrolled in 1 of 4; 3 more look relevant here\. 3 more aren't shown, as their filePatterns or conditions don't match this repository\./);
+  assert.match(row(body, 'web.yml'), /✅ Up to date/);
+  assert.match(row(body, 'infra.yml'), /💡 Not enrolled, but this repository matches the template's conditions \|$/);
+  assert.match(row(body, 'release.yml'), /💡 Not enrolled, but this repository matches the template's conditions \|$/);
+  assert.match(row(body, 'ts.yml'), /💡 Not enrolled, but this repository has `package\.json` and matches the template's conditions \|$/);
+  for (const name of ['docs', 'archive', 'go']) assert.equal(row(body, `${name}.yml`), undefined, name);
+  assert.equal(properties(github), 1);
+});
+
+test("conditions that can't be checked are a warning, and the template is shown as if it had none", async (t) => {
+  const source = conditioned({
+    id: template({ name: 'Id', conditions: { repository_id: { repository_ids: [1] } } }),
+    system: template({ name: 'System', conditions: { repository_property: { include: [{ name: 'visibility', property_values: ['public'], source: 'system' }] } } }),
+    loose: template({ name: 'Loose', conditions: { repository_name: { exclude: ['app'] } } }),
+    files: template({ name: 'Files', filePatterns: ['^go\\.mod$'], conditions: [] }),
+  });
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, properties: {} });
+  const { core } = await run(t, { github, source });
+  // In the source's order.
+  assert.deepEqual(core.warnings, [
+    "The conditions of the template files.yml can't be checked, so the dashboard treats it as if it had none: conditions is not an object.",
+    "The conditions of the template id.yml can't be checked, so the dashboard treats it as if it had none: only repository_name and repository_property can be checked, not repository_id.",
+    "The conditions of the template loose.yml can't be checked, so the dashboard treats it as if it had none: repository_name needs an include list of patterns, and may have an exclude list.",
+    "The conditions of the template system.yml can't be checked, so the dashboard treats it as if it had none: only custom properties can be checked, not visibility, whose source is system.",
+  ]);
+  const { body } = github.issues[0];
+  for (const name of ['id', 'system', 'loose']) assert.match(row(body, `${name}.yml`), /\| Not enrolled \|$/);
+  // Its filePatterns still count: there is no go.mod.
+  assert.equal(row(body, 'files.yml'), undefined);
+  // Nothing it could check needed the properties.
+  assert.equal(properties(github), 0);
+});
+
+test('custom properties GitHub refuses leave their templates shown; a repository without any has none', async (t) => {
+  const source = conditioned({ release: template({ name: 'Release', conditions: { repository_property: { include: [{ name: 'kind', property_values: ['cli'] }] } } }) });
+  const refused = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' }, properties: { kind: 'cli' } });
+  refused.propertiesError = httpError(403, 'Resource not accessible by integration');
+  const { core } = await run(t, { github: refused, source });
+  assert.equal(core.warnings.length, 1);
+  assert.match(core.warnings[0], /^Couldn't read the repository's custom properties for the templates' conditions: Resource not accessible by integration/);
+  assert.match(row(refused.issues[0].body, 'release.yml'), /\| Not enrolled \|$/);
+
+  // A repository a user owns: GitHub answers 404, and an include entry can't match.
+  const owned = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n' } });
+  const { core: second } = await run(t, { github: owned, source });
+  assert.deepEqual(second.warnings, []);
+  assert.equal(row(owned.issues[0].body, 'release.yml'), undefined);
+  assert.match(owned.issues[0].body, /Enrolled in 0 of 0\. 1 more isn't shown, as its filePatterns or conditions don't match this repository\./);
+
+  // Enrolled, so its conditions aren't checked and the properties aren't read.
+  const enrolled = mockGithub({ files: { [`${W}/codeql.yml`]: 'name: CodeQL\n', [`${W}/release.yml`]: 'name: T\n' } });
+  await run(t, { github: enrolled, source });
+  assert.equal(properties(enrolled), 0);
+  assert.match(row(enrolled.issues[0].body, 'release.yml'), /✅ Up to date/);
 });
 
 const LABELED = { SYNC_DASHBOARD_LABELS: 'maintenance', SYNC_DASHBOARD_TYPE: 'Dashboard' };
