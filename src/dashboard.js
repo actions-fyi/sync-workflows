@@ -12,10 +12,13 @@
 // - every workflow of the source's .github/workflows, which every repository gets: up to date,
 //   updated or added in the pull request, held back because it differs only in versions, comments
 //   or whitespace, excluded, or skipped;
-// - every workflow template, with the name and description of its .properties.json: enrolled, as
-//   a repository is when it has a copy, with the copy's state, or not enrolled. A template that
-//   isn't enrolled, but whose filePatterns match a file in the repository's root, as GitHub's own
-//   suggestions do, is marked as suggested;
+// - every workflow template that is for this repository, with the name and description of its
+//   .properties.json: enrolled, as a repository is when it has a copy, with the copy's state, or
+//   not enrolled. A template is for the repository when its filePatterns match a file in the
+//   repository's root, as GitHub's own suggestions do, and its conditions match the repository (see
+//   conditions.js); one without either is for every repository. One that isn't enrolled but is
+//   for the repository by its filePatterns or conditions is marked as suggested. One that is
+//   neither enrolled nor for the repository isn't shown, only counted;
 // - the other files the sync manages, such as the egress firewall's policy, and the retired
 //   workflows it removes;
 // - the workflows only the repository has, which the sync never touches.
@@ -34,6 +37,7 @@
 // notified of nothing else. A dry run writes nothing, and logs the body instead.
 
 const { WORKFLOWS, TEMPLATES } = require('./source');
+const { conditionsProblem, needsProperties, matchesConditions } = require('./conditions');
 
 const DASHBOARD_MARKER = '<!-- sync-workflows-dashboard -->';
 // GitHub rejects an issue body over 65,536 characters; a source with that many workflows would
@@ -110,6 +114,25 @@ function suggestedBy(properties, rootFiles) {
   return matches;
 }
 
+// Whether the template is for this repository, and why it is suggested: { applies, files,
+// conditions }. files lists the root files its filePatterns match, or is null without patterns;
+// conditions is whether its conditions match, or null without any, or when they can't be checked,
+// as when they need the custom properties and those couldn't be read.
+function relevance(properties, { rootFiles, repositoryName, customProperties }) {
+  const files = properties.filePatterns ? suggestedBy(properties, rootFiles) : null;
+  let conditions = null;
+  if (properties.conditions !== undefined && !conditionsProblem(properties.conditions) && !(needsProperties(properties.conditions) && !customProperties)) {
+    conditions = matchesConditions(properties.conditions, { name: repositoryName, properties: customProperties ?? undefined });
+  }
+  return { applies: (files === null || files.length > 0) && conditions !== false, files, conditions };
+}
+
+function suggestion({ files, conditions }) {
+  const has = files?.length ? `has ${files.map(code).join(', ')}` : '';
+  const matches = conditions ? "matches the template's conditions" : '';
+  return has || matches ? `💡 Not enrolled, but this repository ${[has, matches].filter(Boolean).join(' and ')}` : null;
+}
+
 function statusSection(report) {
   const { outcome, defaultBranch } = report;
   const pullRequest = outcome.pullRequest;
@@ -136,7 +159,9 @@ function statusSection(report) {
   return `🔄 [#${pullRequest.number}](${pullRequest.html_url}) ${what}.${merge}`;
 }
 
-function dashboardBody(report, inputs, { rootFiles = [], templateProperties = new Map() } = {}) {
+// customProperties maps the repository's custom properties to their values; null when they
+// weren't read, so conditions that need them can't be checked.
+function dashboardBody(report, inputs, { rootFiles = [], templateProperties = new Map(), customProperties = null } = {}) {
   const { sourceRepository, sourceSha, serverUrl, repository } = inputs;
   const sourceUrl = `${serverUrl}/${sourceRepository}`;
   const ref = sourceSha || 'HEAD';
@@ -165,24 +190,28 @@ function dashboardBody(report, inputs, { rootFiles = [], templateProperties = ne
   }
 
   if (templates.length) {
-    const rows = templates.map(([name, file]) => {
+    const repositoryName = repository.slice(repository.indexOf('/') + 1);
+    const all = templates.map(([name, file]) => {
       const properties = templateProperties.get(name) ?? {};
       const state = stateOf(report, inputs, name, 'template');
-      const suggested = state.kind === 'absent' ? suggestedBy(properties, rootFiles) : [];
-      let status = describeState(state, { pull, origin: 'template', inputs });
-      if (suggested.length) status = `💡 Not enrolled, but this repository has ${suggested.map(code).join(', ')}`;
       const enrolled = !['absent', 'excluded'].includes(state.kind);
+      const fit = enrolled ? { applies: true } : relevance(properties, { rootFiles, repositoryName, customProperties });
+      const suggested = state.kind === 'absent' && fit.applies ? suggestion(fit) : null;
+      const status = suggested ?? describeState(state, { pull, origin: 'template', inputs });
       const title = properties.name ? `**${properties.name}**` : code(name);
       const description = properties.description ? `<br>${properties.description}` : '';
-      return { enrolled, suggested: suggested.length > 0, row: `| ${cell(title + description)} | ${sourceLink(file.path, name)} | ${cell(status)} |` };
+      return { enrolled, applies: fit.applies, suggested: Boolean(suggested), row: `| ${cell(title + description)} | ${sourceLink(file.path, name)} | ${cell(status)} |` };
     });
+    // A template that is neither enrolled nor for this repository isn't shown.
+    const rows = all.filter((row) => row.enrolled || row.applies);
+    const hidden = all.length - rows.length;
     const enrolled = rows.filter((row) => row.enrolled).length;
     const suggested = rows.filter((row) => row.suggested).length;
     out.push(
       '',
       '## Optional templates',
       '',
-      `Enrolled in ${enrolled} of ${templates.length}${suggested ? `; ${suggested} more ${suggested === 1 ? 'looks' : 'look'} relevant here` : ''}. A template from ${code(TEMPLATES)} of the source is for the repositories that pick it, so the sync never adds one: a repository enrolls by adding it from [Actions › New workflow](${serverUrl}/${repository}/actions/new), and from then on the sync keeps its copy up to date. To leave, delete the copy.`,
+      `Enrolled in ${enrolled} of ${rows.length}${suggested ? `; ${suggested} more ${suggested === 1 ? 'looks' : 'look'} relevant here` : ''}.${hidden ? ` ${hidden} more ${hidden === 1 ? "isn't" : "aren't"} shown, as ${hidden === 1 ? 'its' : 'their'} filePatterns or conditions don't match this repository.` : ''} A template from ${code(TEMPLATES)} of the source is for the repositories that pick it, so the sync never adds one: a repository enrolls by adding it from [Actions › New workflow](${serverUrl}/${repository}/actions/new), and from then on the sync keeps its copy up to date. To leave, delete the copy.`,
       '',
       '| Template | Workflow | Status |',
       '| --- | --- | --- |',
@@ -240,6 +269,20 @@ async function listRootFiles(github, repo, ref) {
   } catch (error) {
     if (error?.status === 404) return [];
     throw error;
+  }
+}
+
+// The repository's custom property values, by name, for the templates' conditions. A repository a
+// user owns has none, and GitHub answers 404. Another failure is a warning, and gives null: the
+// conditions that need them can't be checked, so their templates are shown.
+async function readCustomProperties(github, core, repo) {
+  try {
+    const { data } = await github.request('GET /repos/{owner}/{repo}/properties/values', { ...repo });
+    return new Map((Array.isArray(data) ? data : []).map((entry) => [entry.property_name, entry.value]));
+  } catch (error) {
+    if (error?.status === 404) return new Map();
+    core.warning(`Couldn't read the repository's custom properties for the templates' conditions: ${error.message}`);
+    return null;
   }
 }
 
@@ -356,9 +399,16 @@ async function updateDashboard({ github, issues = github, core, repo, inputs, re
     for (const [name, file] of report.source) {
       if (file.origin === 'template') templateProperties.set(name, readTemplateProperties(name));
     }
-    const wantsRoot = [...templateProperties].some(([name, properties]) => properties.filePatterns && stateOf(report, inputs, name, 'template').kind === 'absent');
-    const rootFiles = wantsRoot ? await listRootFiles(github, repo, report.baseSha) : [];
-    const body = dashboardBody(report, inputs, { rootFiles, templateProperties });
+    // Only a template that isn't enrolled needs its filePatterns and conditions checked.
+    const open = [...templateProperties].filter(([name]) => ['absent', 'excluded'].includes(stateOf(report, inputs, name, 'template').kind));
+    for (const [name, properties] of open) {
+      const problem = properties.conditions === undefined ? null : conditionsProblem(properties.conditions);
+      if (problem) core.warning(`The conditions of the template ${name} can't be checked, so the dashboard treats it as if it had none: ${problem}.`);
+    }
+    const rootFiles = open.some(([, properties]) => properties.filePatterns) ? await listRootFiles(github, repo, report.baseSha) : [];
+    const wantsProperties = open.some(([, properties]) => properties.conditions !== undefined && !conditionsProblem(properties.conditions) && needsProperties(properties.conditions));
+    const customProperties = wantsProperties ? await readCustomProperties(github, core, repo) : null;
+    const body = dashboardBody(report, inputs, { rootFiles, templateProperties, customProperties });
     const title = inputs.dashboardTitle;
     if (inputs.dryRun) {
       core.info(`Dry run: the dashboard, "${title}", would read:\n${body}`);

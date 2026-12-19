@@ -66,9 +66,11 @@ function readSourceFile(root, file) {
 }
 
 // What a workflow template's .properties.json says about it, for the dashboard: { name,
-// description, filePatterns }, each missing when the file doesn't give it. GitHub matches
-// filePatterns against the names of the files in a repository's root directory to suggest the
-// template. A missing or unreadable file gives {}: the properties only describe the template.
+// description, filePatterns, conditions }, each missing when the file doesn't give it. GitHub
+// matches filePatterns against the names of the files in a repository's root directory to suggest
+// the template; conditions is this action's own, and says which repositories the template is for
+// in the shape of a ruleset's conditions (see conditions.js). A missing or unreadable file gives
+// {}: the properties only describe the template.
 function readTemplateProperties(root, name) {
   const content = readSourceFile(root, `${TEMPLATES}/${name.replace(/\.ya?ml$/, '')}.properties.json`);
   if (content === null) return {};
@@ -85,6 +87,7 @@ function readTemplateProperties(root, name) {
     ...(text(data.name) ? { name: text(data.name) } : {}),
     ...(text(data.description) ? { description: text(data.description) } : {}),
     ...(filePatterns.length ? { filePatterns } : {}),
+    ...(data.conditions !== undefined ? { conditions: data.conditions } : {}),
   };
 }
 

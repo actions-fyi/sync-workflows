@@ -115,15 +115,47 @@ It shows:
 - **Workflows**: every workflow of the source's `.github/workflows`, each up to date, updated or
   added in the pull request, held back because it differs only in versions, comments or
   whitespace, excluded, or skipped.
-- **Optional templates**: every workflow template, by the name and description its
-  `.properties.json` gives, and whether the repository is enrolled, as it is when it has a copy.
-  An enrolled template shows its copy's state like a workflow. One that isn't enrolled but whose
-  `filePatterns` match a file in the repository's root, as GitHub's own suggestions do, is marked
-  as suggested, with the files that match. Enrolled ones come first, then the suggested ones, and
+- **Optional templates**: every workflow template that is for the repository, by the name and
+  description its `.properties.json` gives, and whether the repository is enrolled, as it is when
+  it has a copy. An enrolled template is always shown, with its copy's state like a workflow. One
+  that isn't enrolled is for the repository when its `filePatterns` match a file in the
+  repository's root, as GitHub's own suggestions do, and its `conditions` match the repository
+  (see below); one without either is for every repository. One that is for the repository by
+  either is marked as suggested, with the files that match. One that is neither enrolled nor for
+  the repository isn't shown, only counted. Enrolled ones come first, then the suggested ones, and
   a line counts both.
 - **Other files**, from `files`, such as the egress firewall's policy, and the **retired
   workflows** the pull request removes.
 - **Not synced**: the workflows only the repository has, which the sync never touches.
+
+A template's `.properties.json` may say which repositories it is for with `conditions`, in the
+shape of a ruleset's conditions, so templates can be targeted the way rulesets are:
+
+```json
+{
+  "name": "Go Release",
+  "filePatterns": ["^go\\.mod$"],
+  "conditions": {
+    "repository_name": { "include": ["~ALL"], "exclude": ["*-archive"] },
+    "repository_property": {
+      "include": [{ "name": "release", "property_values": ["binary", "image"] }],
+      "exclude": [{ "name": "frozen", "property_values": ["true"] }]
+    }
+  }
+}
+```
+
+As in a ruleset, `repository_name` matches when one `include` pattern matches the repository's name
+and no `exclude` pattern does; `~ALL` matches every name, `*` any run of characters and `?` one, and
+names compare regardless of case. `repository_property` matches when every `include` entry matches
+and no `exclude` entry does, where an entry matches when the repository's value of that custom
+property, or one of its values for a multi-select, is among `property_values`. Given both, both have
+to match. Only custom properties can be checked, not a `repository_id`, a `ref_name` or a system
+property: conditions that name one, or aren't in this shape, are a warning, and the template is
+treated as if it had none. The custom property values are read only when a template that isn't
+enrolled has `repository_property`, which needs nothing beyond the metadata read every token has;
+when GitHub refuses, that is a warning, and those templates are shown. GitHub's own template picker
+doesn't read `conditions`.
 
 The issue is found by a marker in its body, among the open issues an app opened, so an issue a
 person writes that quotes the marker is never taken over. Its body has nothing that changes from run

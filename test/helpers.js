@@ -45,8 +45,9 @@ function sourceCheckout(t, files) {
 // to contents on the default branch, and `objectFormat` is how it names its objects, sha1 or sha256.
 // Every write is recorded in `calls`.
 // `issueTypes` are the names of the issue types the repository can use, from its organization, or
-// null for a repository a user owns.
-function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null } = {}) {
+// null for a repository a user owns. `properties` are its custom property values by name, or null
+// for a repository a user owns, which has none.
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null, properties = null } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -74,6 +75,15 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
 
   const github = {
     mergeable: true,
+    // What reading the custom property values fails with, e.g. httpError(...), or null.
+    propertiesError: null,
+    request: async (route, { owner, repo }) => {
+      if (route !== 'GET /repos/{owner}/{repo}/properties/values' || `${owner}/${repo}` !== 'acme/app') throw new Error(`Unexpected request ${route}`);
+      record('getPropertyValues', {});
+      if (github.propertiesError) throw github.propertiesError;
+      if (!properties) throw httpError(404, 'Not Found');
+      return { data: Object.entries(properties).map(([property_name, value]) => ({ property_name, value })) };
+    },
     // What enablePullRequestAutoMerge fails with, e.g. httpError(...), or null when it succeeds.
     autoMergeError: null,
     // What disablePullRequestAutoMerge fails with, or null when it succeeds.
