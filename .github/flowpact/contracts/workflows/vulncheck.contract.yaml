@@ -12,5 +12,5 @@ interface:
   outputs: {}
 calls:
   - job: vulncheck
-    uses: actions-fyi/shared-workflows/.github/workflows/_vulncheck-upload.yml@v10.0.2
+    uses: actions-fyi/shared-workflows/.github/workflows/_vulncheck-upload.yml@v11.0.0
 consumers: []
