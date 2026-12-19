@@ -12,5 +12,5 @@ interface:
   outputs: {}
 calls:
   - job: coverage
-    uses: actions-fyi/shared-workflows/.github/workflows/_coverage.yml@v10.0.2
+    uses: actions-fyi/shared-workflows/.github/workflows/_coverage.yml@v12.0.0
 consumers: []
