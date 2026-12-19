@@ -22,7 +22,7 @@ interface:
     dashboard:
       required: false
       default: 'false'
-      description: "Keep a dashboard issue in the repository: the state of the sync, every synced workflow and file, and which of the source's workflow templates the repository is enrolled in, with the ones whose filePatterns match its files suggested. It is opened when there is none and only edited when what it shows changes. A dry run logs it instead. Needs issues write; when GitHub refuses, that is a warning."
+      description: "Keep a dashboard issue in the repository: the state of the sync, every synced workflow and file, and which of the source's workflow templates the repository is enrolled in, with the ones whose filePatterns and conditions match it suggested, and the others that don't match it left out. It is opened when there is none and only edited when what it shows changes. A dry run logs it instead. Needs issues write; when GitHub refuses, that is a warning."
     dashboard-labels:
       required: false
       default: ''
