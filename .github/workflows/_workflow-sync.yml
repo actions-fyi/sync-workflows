@@ -23,8 +23,10 @@ name: Sync
 #   default branch.
 # - Adds the workflows of the source's .github/workflows that the repository doesn't have yet:
 #   everything there is meant for every repository of the org, so a new workflow reaches them
-#   all without a pull request in each. A workflow template is only updated where a repository
-#   already has a copy: it is for the repositories that picked it.
+#   all without a pull request in each. A workflow template is updated where a repository already
+#   has a copy, and offered once to a repository its conditions match, such as by a custom
+#   property. Closing that pull request declines it, and a template without conditions is only for
+#   the repositories that picked it.
 # - Syncs .github/egress-firewall.yaml, the egress firewall's policy, the same way, and adds it
 #   where it is missing. The synced workflows run under that policy, so a workflow that needs a
 #   new host and the policy that allows it arrive in the same pull request. The policy is
@@ -212,6 +214,7 @@ jobs:
           remove: ${{ env.RETIRED }}
           files: .github/egress-firewall.yaml
           add: true
+          auto-enroll: true
           ignore-versions: true
           ignore-comments: true
           dry-run: ${{ inputs.dry-run }}
