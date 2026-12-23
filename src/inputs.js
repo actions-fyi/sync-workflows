@@ -80,6 +80,7 @@ function parseInputs(env) {
     remove,
     files,
     add: bool(env, 'SYNC_ADD', false),
+    autoEnroll: bool(env, 'SYNC_AUTO_ENROLL', false),
     ignoreVersions: bool(env, 'SYNC_IGNORE_VERSIONS', false),
     ignoreComments: bool(env, 'SYNC_IGNORE_COMMENTS', false),
     ignoreWhitespace: bool(env, 'SYNC_IGNORE_WHITESPACE', true),

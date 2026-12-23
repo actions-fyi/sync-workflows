@@ -96,4 +96,69 @@ function matchesConditions(conditions, { name, properties = new Map() }) {
   return true;
 }
 
-module.exports = { conditionsProblem, needsProperties, matchesConditions };
+// The names of the repository's root files that a template's filePatterns match. A pattern that
+// isn't a valid regular expression matches nothing.
+function suggestedBy(properties, rootFiles) {
+  const matches = [];
+  for (const pattern of properties.filePatterns ?? []) {
+    let regex;
+    try {
+      regex = new RegExp(pattern);
+    } catch {
+      continue;
+    }
+    for (const file of rootFiles) if (regex.test(file) && !matches.includes(file)) matches.push(file);
+  }
+  return matches;
+}
+
+// Whether the template is for this repository, and why it is suggested: { applies, files,
+// conditions }. files lists the root files its filePatterns match, or is null without patterns;
+// conditions is whether its conditions match, or null without any, or when they can't be checked,
+// as when they need the custom properties and those couldn't be read.
+function relevance(properties, { rootFiles, repositoryName, customProperties }) {
+  const files = properties.filePatterns ? suggestedBy(properties, rootFiles) : null;
+  let conditions = null;
+  if (properties.conditions !== undefined && !conditionsProblem(properties.conditions) && !(needsProperties(properties.conditions) && !customProperties)) {
+    conditions = matchesConditions(properties.conditions, { name: repositoryName, properties: customProperties ?? undefined });
+  }
+  return { applies: (files === null || files.length > 0) && conditions !== false, files, conditions };
+}
+
+// The names of the files in the repository's root, for the templates' filePatterns. Only asked
+// for when a template that isn't enrolled has patterns.
+async function listRootFiles(github, repo, ref) {
+  try {
+    const { data } = await github.rest.repos.getContent({ ...repo, path: '', ref });
+    return Array.isArray(data) ? data.filter((entry) => entry.type === 'file').map((entry) => entry.name) : [];
+  } catch (error) {
+    if (error?.status === 404) return [];
+    throw error;
+  }
+}
+
+// The repository's custom property values, by name, for the templates' conditions. A repository a
+// user owns has none, and GitHub answers 404. Another failure is a warning, and gives null: the
+// conditions that need them can't be checked, so their templates are shown.
+async function readCustomProperties(github, core, repo) {
+  try {
+    const { data } = await github.request('GET /repos/{owner}/{repo}/properties/values', { ...repo });
+    return new Map((Array.isArray(data) ? data : []).map((entry) => [entry.property_name, entry.value]));
+  } catch (error) {
+    if (error?.status === 404) return new Map();
+    core.warning(`Couldn't read the repository's custom properties for the templates' conditions: ${error.message}`);
+    return null;
+  }
+}
+
+// What the templates' filePatterns and conditions are checked against, each read at most once a run.
+function repositoryFacts(github, core, repo, ref) {
+  let rootFiles;
+  let customProperties;
+  return {
+    rootFiles: () => (rootFiles ??= listRootFiles(github, repo, ref)),
+    customProperties: () => (customProperties ??= readCustomProperties(github, core, repo)),
+  };
+}
+
+module.exports = { conditionsProblem, needsProperties, matchesConditions, relevance, repositoryFacts };

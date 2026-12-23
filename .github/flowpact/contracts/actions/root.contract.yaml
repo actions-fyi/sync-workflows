@@ -10,7 +10,11 @@ interface:
     add:
       required: false
       default: 'false'
-      description: "Also add what the repository lacks: every workflow in the source's .github/workflows, and every path in files. A workflow template is never added."
+      description: "Also add what the repository lacks: every workflow in the source's .github/workflows, and every path in files. A workflow template is only added with auto-enroll."
+    auto-enroll:
+      required: false
+      default: 'false'
+      description: "Also add the workflow templates the repository lacks whose .properties.json has conditions that match it, and filePatterns that match too when it has those as well. filePatterns alone never add one. Each is offered once: closing the pull request without merging declines the templates it adds, and a copy deleted after the merge isn't added again. A repository that stops matching keeps its copy."
     auto-merge:
       required: false
       default: ''
@@ -122,6 +126,7 @@ consumers:
     step: '#7'
     passes:
       - add
+      - auto-enroll
       - auto-merge
       - dashboard
       - dashboard-labels

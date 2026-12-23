@@ -44,8 +44,11 @@
 //
 // Adding: without `add`, only the copies the target already has are updated. With it, the target
 // also gets what it lacks: every workflow in the source's .github/workflows, and every path in
-// `files`. A workflow template is never added: it is for the repositories that picked it. An
+// `files`. It adds no workflow template: that is for the repositories that picked it. An
 // excluded name or path is never added, which is how a repository keeps one out.
+//
+// Enrolling: with `auto-enroll`, the target also gets the templates it lacks whose conditions match
+// it, each offered in one pull request only; see src/enroll.js.
 //
 // Retired workflows: a name in `remove` is a workflow the source used to offer and withdrew. A
 // target that still has it loses it in the same pull request. A name the source still has isn't
@@ -89,6 +92,8 @@ const { ConfigError, parseInputs } = require('./inputs');
 const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
 const { updateDashboard } = require('./dashboard');
+const { repositoryFacts } = require('./conditions');
+const { findEnrollments, enrollmentsIn, withoutEnrollments } = require('./enroll');
 const { withoutVersions, differOnlyInVersions } = require('./versions');
 const { withoutComments, differOnlyInComments } = require('./comments');
 const { withoutWhitespace, differOnlyInWhitespace } = require('./whitespace');
@@ -301,22 +306,32 @@ async function sync({ github, context, core, inputs, wait, report }) {
   // A SHA-256 repository names its blobs by SHA-256, so its up-to-date copies match only that.
   const objectFormat = objectFormatOf(baseSha);
   const existing = await listWorkflows(github, repo, baseSha);
+  const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, base: defaultBranch, per_page: 1 });
+  let pullRequest = open[0] ?? null;
+  const facts = repositoryFacts(github, core, repo, baseSha);
+  const { enroll, settled } = inputs.autoEnroll
+    ? await findEnrollments({ github, core, repo, inputs, root, source, existing, facts, pullRequest })
+    : { enroll: new Set(), settled: new Map() };
 
   // Every file the target should have a copy of, with the content it should have: the copies it
-  // has and, with `add`, those it lacks. `currentSha` is null for one it lacks. `changes` are
-  // those that differ or are missing.
+  // has and, with `add` and `auto-enroll`, those it lacks. `currentSha` is null for one it lacks.
+  // `changes` are those that differ or are missing.
   const copies = [];
   const skipped = [];
   const unavailable = [];
   for (const [name, file] of source) {
     if (inputs.exclude.has(name)) continue;
     const currentSha = existing.get(name) ?? null;
-    // A template is for the repositories that picked it, so it is never added.
-    if (currentSha === null && !(inputs.add && file.origin === 'workflow')) continue;
-    // A template's random and per-repository values are adopted from the copy deployed here,
-    // which it always has, since a template is never added.
-    const deployed = needsDeployed(file) ? await readBlob(github, repo, currentSha) : null;
+    // A template is for the repositories that picked it, so it is only added by auto-enroll.
+    if (currentSha === null && !(file.origin === 'workflow' ? inputs.add : enroll.has(name))) continue;
+    // A template's random and per-repository values are adopted from the copy deployed here. One
+    // being added has none.
+    const deployed = currentSha !== null && needsDeployed(file) ? await readBlob(github, repo, currentSha) : null;
     const rendered = render(file, { defaultBranch, deployed, seed: `${inputs.repository}/${name}` });
+    if (rendered.missing && currentSha === null) {
+      core.warning(`${file.path} uses ${rendered.missing.join(', ')}, which only GitHub can give a value when a person adds the template. Not adding ${name}.`);
+      continue;
+    }
     if (rendered.missing) {
       core.warning(`${file.path} uses ${rendered.missing.join(', ')} on a line ${WORKFLOWS}/${name} has no counterpart for, and no other line gives a value. Skipping ${name}.`);
       skipped.push(name);
@@ -395,18 +410,16 @@ async function sync({ github, context, core, inputs, wait, report }) {
   if (due) changes.push(...heldBack.splice(0));
   const changed = changes.map((change) => change.name);
   const added = changes.filter((change) => change.added).map((change) => change.name);
+  const enrolling = changes.filter((change) => change.added && change.origin === 'template').map((change) => change.name);
   const removed = removals.map((removal) => removal.name);
   core.info(`${copies.length} files of ${sourceRepository} are synced to ${inputs.repository}; ${changes.length - added.length} differ and ${added.length} are missing. ${removals.length} retired workflows are left.`);
 
-  Object.assign(report, { root, source, existing, defaultBranch, baseSha, copies, changes, heldBack, whitespaceOnly, removals, skipped, unavailable, collisions: used });
+  Object.assign(report, { root, source, existing, defaultBranch, baseSha, copies, changes, heldBack, whitespaceOnly, removals, skipped, unavailable, collisions: used, facts, settled });
   // Sets the outputs, and records how the run ended for the dashboard.
   const done = (outcome) => {
     report.outcome = outcome;
     return setOutputs(core, outcome);
   };
-
-  const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, base: defaultBranch, per_page: 1 });
-  let pullRequest = open[0] ?? null;
 
   if (changes.length === 0 && removals.length === 0) {
     if (!pullRequest) return done({ result: 'up-to-date' });
@@ -426,7 +439,9 @@ async function sync({ github, context, core, inputs, wait, report }) {
         ? `Closing: the workflows on \`${defaultBranch}\` now differ from ${sourceRepository} only ${left.join(', and ')}, so there is nothing left to sync.`
         : `Closing: the workflows on \`${defaultBranch}\` now match ${sourceRepository}, so there is nothing left to sync.`,
     });
-    await github.rest.pulls.update({ ...repo, pull_number: pullRequest.number, state: 'closed' });
+    // The sync closes it, not a person, so what it offered isn't declined.
+    const offered = enrollmentsIn(pullRequest.body).length > 0;
+    await github.rest.pulls.update({ ...repo, pull_number: pullRequest.number, state: 'closed', ...(offered ? { body: withoutEnrollments(pullRequest.body) } : {}) });
     try {
       await github.rest.git.deleteRef({ ...repo, ref: `heads/${branch}` });
     } catch (error) {
@@ -472,7 +487,9 @@ async function sync({ github, context, core, inputs, wait, report }) {
       const content = updated(copy) || copy.sha === copy.currentSha ? copy.content : copy.before;
       return withoutWhitespace(await readBlob(github, repo, held)) === withoutWhitespace(content);
     };
-    let holdsAll = removals.every((removal) => !onBranch.has(removal.name));
+    // A template it offers that isn't to be added anymore is on the branch, but not in copies.
+    const offered = enrollmentsIn(pullRequest.body);
+    let holdsAll = removals.every((removal) => !onBranch.has(removal.name)) && offered.length === enrolling.length && offered.every((name) => enrolling.includes(name));
     for (const copy of copies) holdsAll &&= await holds(copy);
     if (holdsAll) {
       const conflicting = await conflicts(github, repo, pullRequest.number, wait);
@@ -537,7 +554,7 @@ module.exports = async function main({ github, context, core, getOctokit, env = 
       // read from the env only here, so no other part of the action holds it.
       const dashboardToken = (env.SYNC_DASHBOARD_TOKEN ?? '').trim();
       const issues = dashboardToken && getOctokit ? getOctokit(dashboardToken) : github;
-      await updateDashboard({ github, issues, core, repo: context.repo, inputs, report, readTemplateProperties: (name) => readTemplateProperties(root, name) });
+      await updateDashboard({ issues, core, repo: context.repo, inputs, report, readTemplateProperties: (name) => readTemplateProperties(root, name) });
     }
     return result;
   } catch (error) {

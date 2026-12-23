@@ -21,8 +21,10 @@ The rules:
   every other file in the two directories are never read or written.
 - Without `add`, only copies the repository already has are updated, and no workflow is added.
 - With `add`, the repository also gets every workflow in the source's `.github/workflows` that
-  it lacks. A workflow template is never added: it is for the repositories that picked it. An
+  it lacks. It adds no workflow template: that is for the repositories that picked it. An
   excluded name is never added, which is how a repository keeps a workflow out.
+- With `auto-enroll`, the repository is also offered the workflow templates that are for it by their
+  `conditions`; see [Enrolling](#enrolling).
 - A path in `files` is another file of the source, such as `.github/egress-firewall.yaml`. It is
   copied as it is to the same path, updated where the repository has it and, with `add`, added
   where it doesn't. A path the source doesn't have is skipped with a warning.
@@ -31,16 +33,15 @@ The rules:
   still has is kept, with a warning, and an excluded name is never touched.
 - A name in both source directories is taken from `.github/workflows`, with a warning.
 - `$protected-branches`, `$cron-daily` and `$cron-weekly` have no single right value: GitHub
-  fills them from branch protection and with a random time when the workflow is added. Since a
-  template is only ever updated, the repository always has a copy, and the values are adopted
-  from it: each template line with one of them is matched to the copy's line of the same shape,
-  regardless of spacing and quotes, and takes its values. Two identical lines, such as the `push`
-  and `pull_request` branch filters, are matched in order. A line the copy has no match for, such
+  fills them from branch protection and with a random time when the workflow is added. The values
+  are adopted from the copy the repository has: each template line with one of them is matched to
+  the copy's line of the same shape, regardless of spacing and quotes, and takes its values. Two
+  identical lines, such as the `push` and `pull_request` branch filters, are matched in order. A line the copy has no match for, such
   as a schedule the template gained, takes `$protected-branches` from another line, and gets a
   cron time derived from the repository and file name, the same on every run. A template with a
-  `$protected-branches` that has neither is skipped with a warning. GitHub documents only
-  `$default-branch` for workflow templates, and substitutes no variables of your own: any other
-  `$name` is copied as it is.
+  `$protected-branches` that has neither is skipped with a warning, so `auto-enroll` can't add one
+  either. GitHub documents only `$default-branch` for workflow templates, and substitutes no
+  variables of your own: any other `$name` is copied as it is.
 - A copy is compared as a whole, so a local edit to it is reverted by the next sync, unless it
   only changes whitespace or, with `ignore-versions` and `ignore-comments`, versions and comments;
   see below.
@@ -103,6 +104,25 @@ The commit and the pull request are titled `ci: sync workflows from <source>`. T
 links the source commit, lists each file with the file it came from and its changed line
 counts, marks the new ones, shows each diff, and names the retired workflows it removes.
 
+## Enrolling
+
+A repository is enrolled in a workflow template when it has a copy. It picks one from GitHub's
+Actions › New workflow or, with `auto-enroll`, gets it in the sync pull request when the template's
+`.properties.json` has `conditions` that match the repository; their shape is described under
+[The dashboard](#the-dashboard). A template with `filePatterns` too needs both to match, and
+`filePatterns` alone never enroll a repository. Conditions that can't be checked are a warning and
+enroll nothing.
+
+Each template is offered once. Closing the pull request without merging it declines every template
+it adds, and its description says so; anything else that is due comes in a new pull request without
+them. A copy that is deleted after the merge isn't added again either. A person who wants the
+template after all adds it by hand. The record is the closed pull requests of the sync's `branch`,
+which name the templates they add in a marker in their description, so it starts over with another
+branch name. A pull request the sync closes itself, as when the repository stopped matching, loses the
+marker and declines nothing.
+
+A repository that stops matching keeps its copy, and the sync keeps updating it.
+
 ## The dashboard
 
 A pull request only exists while something differs, so it can't say what is up to date, what is
@@ -122,8 +142,9 @@ It shows:
   repository's root, as GitHub's own suggestions do, and its `conditions` match the repository
   (see below); one without either is for every repository. One that is for the repository by
   either is marked as suggested, with the files that match. One that is neither enrolled nor for
-  the repository isn't shown, only counted. Enrolled ones come first, then the suggested ones, and
-  a line counts both.
+  the repository isn't shown, only counted. With `auto-enroll`, one that was offered before links the
+  pull request that was closed, or whose copy was deleted since. Enrolled ones come first, then those
+  the pull request adds and the suggested ones, and a line counts the enrolled and the suggested.
 - **Other files**, from `files`, such as the egress firewall's policy, and the **retired
   workflows** the pull request removes.
 - **Not synced**: the workflows only the repository has, which the sync never touches.
@@ -209,6 +230,7 @@ The token needs contents, pull requests and workflows write on the repository, a
 | `exclude` | | Workflow file names, and paths from `files`, never synced or added, separated by newlines or commas. |
 | `files` | | Paths of other files of the source to sync to the same path. |
 | `add` | `false` | Also add the workflows of the source's `.github/workflows`, and the `files`, the repository lacks. |
+| `auto-enroll` | `false` | Also add, once, the workflow templates whose `conditions` match the repository; see [Enrolling](#enrolling). |
 | `remove` | | File names the source retired, removed where a copy is left. |
 | `ignore-versions` | `false` | Open no pull request for differences only in the versions the copies reference. |
 | `ignore-comments` | `false` | Open no pull request for differences only in the YAML comments of the copies. |
@@ -294,6 +316,7 @@ request from its default branch. It skips itself in the source. Beyond updating 
 it:
 
 - adds the workflows of the source's `.github/workflows` that the repository doesn't have yet;
+- offers the repository, once, the workflow templates whose `conditions` match it;
 - syncs `.github/egress-firewall.yaml`, the egress firewall's policy that the workflows run
   under, and adds it where it is missing. Where the repository's custom property `firewall` is
   `true`, its copy has `mode: enforce` instead of the source's `mode: log`;

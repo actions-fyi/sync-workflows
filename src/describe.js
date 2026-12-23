@@ -4,6 +4,7 @@
 
 const { WORKFLOWS } = require('./source');
 const { unifiedDiff } = require('./diff');
+const { enrollmentMarkers } = require('./enroll');
 
 const MARKER = '<!-- sync-workflows -->';
 // GitHub rejects a pull request body over 65,536 characters; the rest is for the text around.
@@ -63,6 +64,13 @@ function pullRequestBody(inputs, { defaultBranch, changes, removals = [], whites
       out.push('', `Not merged automatically: what it adds would run in this repository for the first time, with its permissions and secrets, so a person reviews and merges it.`);
     }
   }
+  const enrollments = additions.filter((change) => change.origin === 'template').map((change) => change.name);
+  if (enrollments.length) {
+    const one = enrollments.length === 1;
+    paragraph(
+      `Enrolls this repository in ${enrollments.map((name) => `\`${name}\``).join(', ')}: ${one ? 'a workflow template' : 'workflow templates'} whose conditions match it. Closing this pull request without merging declines ${one ? 'it' : 'them'}: the sync doesn't offer ${one ? 'it' : 'them'} again, and opens another pull request for anything else that is due.`,
+    );
+  }
   if (removals.length) {
     const names = removals.map((removal) => `\`${WORKFLOWS}/${removal.name}\``).join(', ');
     paragraph(
@@ -87,10 +95,11 @@ function pullRequestBody(inputs, { defaultBranch, changes, removals = [], whites
     }
     out.push('', '</details>');
   }
+  const enrolls = 'A workflow template is updated where this repository already has a copy, and offered once when its conditions match this repository.';
   const scope = [
     inputs.add
-      ? 'Workflows are synced by file name: `.yml` and `.yaml` files only. Every workflow in `.github/workflows` of the source is kept here, and added when it is missing. A workflow template is only updated where this repository already has a copy.'
-      : 'Workflows are synced by file name: only `.yml` and `.yaml` workflows that this repository already has are updated, and none is added.',
+      ? `Workflows are synced by file name: \`.yml\` and \`.yaml\` files only. Every workflow in \`.github/workflows\` of the source is kept here, and added when it is missing. ${inputs.autoEnroll ? enrolls : 'A workflow template is only updated where this repository already has a copy.'}`
+      : `Workflows are synced by file name: only \`.yml\` and \`.yaml\` workflows that this repository already has are updated${inputs.autoEnroll ? `. ${enrolls}` : ', and none is added.'}`,
     'A workflow is removed only when the source retired it, and `actions.lock` is not synced.',
   ];
   if (inputs.files?.size) {
@@ -107,7 +116,7 @@ function pullRequestBody(inputs, { defaultBranch, changes, removals = [], whites
     out.push('', `The source has ${names} in both \`.github/workflows\` and \`workflow-templates\`; the one in \`.github/workflows\` was used.`);
   }
   const run = runId ? ` in run [#${runId}](${serverUrl}/${inputs.repository}/actions/runs/${runId})` : '';
-  out.push('', '---', '', `Opened and kept up to date by workflow sync${run}. Changes pushed to this branch are overwritten by the next sync.`, MARKER);
+  out.push('', '---', '', `Opened and kept up to date by workflow sync${run}. Changes pushed to this branch are overwritten by the next sync.`, MARKER, ...enrollmentMarkers(enrollments));
   return out.join('\n');
 }
 

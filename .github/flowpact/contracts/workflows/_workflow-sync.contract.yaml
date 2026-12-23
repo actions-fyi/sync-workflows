@@ -26,6 +26,7 @@ uses:
     uses: .
     with:
       add: 'true'
+      auto-enroll: 'true'
       auto-merge: squash
       dashboard: ${{ steps.dashboard-sts.outcome == 'success' }}
       dashboard-labels: maintenance

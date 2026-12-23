@@ -157,8 +157,20 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
     // A push to a branch that isn't this action's, e.g. a fix job's commit on the pull request.
     push: (branch, changes) => {
       const parent = refs.get(branch);
-      refs.set(branch, addCommit(addTree({ ...trees.get(commits.get(parent).tree), ...changes }), [parent]));
+      const tree = { ...trees.get(commits.get(parent).tree), ...changes };
+      // A file given as null is deleted.
+      for (const [file, content] of Object.entries(tree)) if (content === null) delete tree[file];
+      refs.set(branch, addCommit(addTree(tree), [parent]));
     },
+    // A person closes a pull request, or merges it, which brings its branch's files to its base.
+    close: (number) => { pulls.find((pull) => pull.number === number).state = 'closed'; },
+    merge: (number) => {
+      const pull = pulls.find((candidate) => candidate.number === number);
+      Object.assign(pull, { state: 'closed', merged_at: '2026-01-01T00:00:00Z' });
+      refs.set(pull.base.ref, refs.get(pull.head.ref));
+    },
+    // The custom property values from now on.
+    setProperties: (values) => { properties = values; },
     rest: {
       repos: {
         get: async () => ({ data: { default_branch: defaultBranch } }),
@@ -226,13 +238,16 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
           const mergeable = typeof github.mergeable === 'function' ? github.mergeable() : github.mergeable;
           return { data: { ...pull, mergeable } };
         },
-        list: async ({ head, base, state }) => ({
-          data: pulls.filter((pull) => pull.state === state && pull.base.ref === base && `acme:${pull.head.ref}` === head),
-        }),
+        // Newest first, as GitHub lists them, and in pages.
+        list: async ({ head, base, state, per_page = 30, page = 1 }) => {
+          if (state === 'closed') record('listClosedPulls', { page });
+          const found = pulls.filter((pull) => pull.state === state && (base === undefined || pull.base.ref === base) && `acme:${pull.head.ref}` === head).reverse();
+          return { data: found.slice((page - 1) * per_page, page * per_page) };
+        },
         create: async ({ title, body, head, base }) => {
           record('createPull', { title, head, base });
           const number = pulls.length + 1;
-          const pull = { number, node_id: `PR_${number}`, user: { login: BOT }, auto_merge: null, labels: [], title, body, state: 'open', head: { ref: head }, base: { ref: base }, html_url: `https://github.com/acme/app/pull/${number}` };
+          const pull = { number, node_id: `PR_${number}`, user: { login: BOT }, auto_merge: null, merged_at: null, labels: [], title, body, state: 'open', head: { ref: head }, base: { ref: base }, html_url: `https://github.com/acme/app/pull/${number}` };
           pulls.push(pull);
           return { data: pull };
         },
