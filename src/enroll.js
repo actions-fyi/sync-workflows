@@ -54,7 +54,7 @@ async function findEnrollments({ github, core, repo, inputs, root, source, exist
     }
     const customProperties = needsProperties(properties.conditions) ? await facts.customProperties() : null;
     const rootFiles = properties.filePatterns ? await facts.rootFiles() : [];
-    const { applies, conditions } = relevance(properties, { rootFiles, repositoryName: repo.repo, customProperties });
+    const { applies, conditions } = relevance(properties, { rootFiles, repositoryName: repo.repo, customProperties, language: facts.language });
     // Null when the custom properties couldn't be read. Then the open pull request keeps what it
     // offers, and nothing else is added.
     if (applies && (conditions ?? offered.includes(name))) matching.push(name);

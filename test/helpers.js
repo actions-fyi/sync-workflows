@@ -46,8 +46,8 @@ function sourceCheckout(t, files) {
 // Every write is recorded in `calls`.
 // `issueTypes` are the names of the issue types the repository can use, from its organization, or
 // null for a repository a user owns. `properties` are its custom property values by name, or null
-// for a repository a user owns, which has none.
-function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null, properties = null } = {}) {
+// for a repository a user owns, which has none. `language` is its main language.
+function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFormat = 'sha1', issueTypes = null, properties = null, language = null } = {}) {
   const trees = new Map();
   const commits = new Map();
   const blobs = new Map();
@@ -173,7 +173,7 @@ function mockGithub({ files = {}, defaultBranch = 'main', labels = [], objectFor
     setProperties: (values) => { properties = values; },
     rest: {
       repos: {
-        get: async () => ({ data: { default_branch: defaultBranch } }),
+        get: async () => ({ data: { default_branch: defaultBranch, language } }),
         getBranch: async ({ branch }) => {
           const sha = refs.get(branch);
           return { data: { commit: { sha, commit: { tree: { sha: commits.get(sha).tree } } } } };
