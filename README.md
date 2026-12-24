@@ -171,12 +171,15 @@ and no `exclude` pattern does; `~ALL` matches every name, `*` any run of charact
 names compare regardless of case. `repository_property` matches when every `include` entry matches
 and no `exclude` entry does, where an entry matches when the repository's value of that custom
 property, or one of its values for a multi-select, is among `property_values`. Given both, both have
-to match. Only custom properties can be checked, not a `repository_id`, a `ref_name` or a system
-property: conditions that name one, or aren't in this shape, are a warning, and the template is
-treated as if it had none. The custom property values are read only when a template that isn't
-enrolled has `repository_property`, which needs nothing beyond the metadata read every token has;
-when GitHub refuses, that is a warning, and those templates are shown. GitHub's own template picker
-doesn't read `conditions`.
+to match. As in a ruleset, an entry with `"source": "system"` names one of GitHub's own properties
+instead, and `language` can be checked, the repository's main language regardless of case:
+`{ "name": "language", "source": "system", "property_values": ["Go"] }`. GitHub reports only the
+largest language, so a repository that is mostly something else doesn't match. A `repository_id`, a
+`ref_name` or another system property can't be checked: conditions that name one, or aren't in this
+shape, are a warning, and the template is treated as if it had none. The custom property values are
+read only when a template that isn't enrolled has a custom property in `repository_property`, which
+needs nothing beyond the metadata read every token has; when GitHub refuses, that is a warning, and
+those templates are shown. GitHub's own template picker doesn't read `conditions`.
 
 The issue is found by a marker in its body, among the open issues an app opened, so an issue a
 person writes that quotes the marker is never taken over. Its body has nothing that changes from run

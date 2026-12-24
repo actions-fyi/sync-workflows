@@ -9,7 +9,7 @@
 //   "conditions": {
 //     "repository_name": { "include": ["~ALL"], "exclude": ["*-archive"] },
 //     "repository_property": {
-//       "include": [{ "name": "language", "property_values": ["go"] }],
+//       "include": [{ "name": "language", "source": "system", "property_values": ["Go"] }],
 //       "exclude": [{ "name": "archived", "property_values": ["true"] }]
 //     }
 //   }
@@ -22,14 +22,21 @@
 // property_values. A ruleset takes one of the two; a template may give both, and then both have
 // to match.
 //
-// Nothing else can be checked here: a repository_id, a ref_name, or a property whose source is
-// system. A template whose conditions say anything else, or aren't in this shape, is treated as if
-// it had none, and conditionsProblem says why.
+// An entry whose source is system names one of GitHub's own properties rather than a custom one.
+// Of those, language can be checked: the repository's main language, the one GitHub shows first,
+// regardless of case. A repository without one, such as an empty one, matches no language.
+//
+// Nothing else can be checked here: a repository_id, a ref_name, or another system property. A
+// template whose conditions say anything else, or aren't in this shape, is treated as if it had
+// none, and conditionsProblem says why.
 
 const KEYS = ['repository_name', 'repository_property'];
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isStrings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isCustom = (entry) => entry.source === undefined || entry.source === 'custom';
+const isLanguage = (entry) => entry.source === 'system' && entry.name === 'language';
 
 // Why the conditions can't be checked, or null when they can.
 function conditionsProblem(conditions) {
@@ -55,16 +62,18 @@ function conditionsProblem(conditions) {
         if (!isObject(entry) || typeof entry.name !== 'string' || !isStrings(entry.property_values)) {
           return `each entry of repository_property.${list} needs a name and a list of property_values`;
         }
-        if (entry.source !== undefined && entry.source !== 'custom') return `only custom properties can be checked, not ${entry.name}, whose source is ${entry.source}`;
+        if (!isCustom(entry) && !isLanguage(entry)) return `only custom properties and the system property language can be checked, not ${entry.name}, whose source is ${entry.source}`;
       }
     }
   }
   return null;
 }
 
-// Whether checking the conditions needs the repository's custom property values.
+// Whether checking conditions that conditionsProblem accepts needs the repository's custom property
+// values.
 function needsProperties(conditions) {
-  return isObject(conditions?.repository_property);
+  const property = conditions.repository_property;
+  return [...(property?.include ?? []), ...(property?.exclude ?? [])].some(isCustom);
 }
 
 function namePattern(pattern) {
@@ -76,7 +85,8 @@ function nameMatches(patterns, name) {
   return patterns.some((pattern) => pattern === '~ALL' || namePattern(pattern).test(name));
 }
 
-function propertyMatches(entry, properties) {
+function propertyMatches(entry, { properties, language }) {
+  if (isLanguage(entry)) return language != null && entry.property_values.some((value) => value.toLowerCase() === language.toLowerCase());
   const value = properties.get(entry.name);
   const values = Array.isArray(value) ? value : value == null ? [] : [String(value)];
   return values.some((item) => entry.property_values.includes(item));
@@ -84,14 +94,14 @@ function propertyMatches(entry, properties) {
 
 // Whether the repository matches conditions that conditionsProblem accepts. `name` is the
 // repository's name without its owner; `properties` maps each custom property's name to its value,
-// a string, a list of strings, or null.
-function matchesConditions(conditions, { name, properties = new Map() }) {
+// a string, a list of strings, or null; `language` is its main language, or null.
+function matchesConditions(conditions, { name, properties = new Map(), language = null }) {
   const byName = conditions.repository_name;
   if (byName && (!nameMatches(byName.include, name) || nameMatches(byName.exclude ?? [], name))) return false;
   const byProperty = conditions.repository_property;
   if (byProperty) {
-    if (!(byProperty.include ?? []).every((entry) => propertyMatches(entry, properties))) return false;
-    if ((byProperty.exclude ?? []).some((entry) => propertyMatches(entry, properties))) return false;
+    if (!(byProperty.include ?? []).every((entry) => propertyMatches(entry, { properties, language }))) return false;
+    if ((byProperty.exclude ?? []).some((entry) => propertyMatches(entry, { properties, language }))) return false;
   }
   return true;
 }
@@ -116,11 +126,11 @@ function suggestedBy(properties, rootFiles) {
 // conditions }. files lists the root files its filePatterns match, or is null without patterns;
 // conditions is whether its conditions match, or null without any, or when they can't be checked,
 // as when they need the custom properties and those couldn't be read.
-function relevance(properties, { rootFiles, repositoryName, customProperties }) {
+function relevance(properties, { rootFiles, repositoryName, customProperties, language }) {
   const files = properties.filePatterns ? suggestedBy(properties, rootFiles) : null;
   let conditions = null;
   if (properties.conditions !== undefined && !conditionsProblem(properties.conditions) && !(needsProperties(properties.conditions) && !customProperties)) {
-    conditions = matchesConditions(properties.conditions, { name: repositoryName, properties: customProperties ?? undefined });
+    conditions = matchesConditions(properties.conditions, { name: repositoryName, properties: customProperties ?? undefined, language });
   }
   return { applies: (files === null || files.length > 0) && conditions !== false, files, conditions };
 }
@@ -151,11 +161,13 @@ async function readCustomProperties(github, core, repo) {
   }
 }
 
-// What the templates' filePatterns and conditions are checked against, each read at most once a run.
-function repositoryFacts(github, core, repo, ref) {
+// What the templates' filePatterns and conditions are checked against. The language is known; the
+// others are each read at most once a run.
+function repositoryFacts(github, core, repo, { ref, language }) {
   let rootFiles;
   let customProperties;
   return {
+    language,
     rootFiles: () => (rootFiles ??= listRootFiles(github, repo, ref)),
     customProperties: () => (customProperties ??= readCustomProperties(github, core, repo)),
   };

@@ -308,7 +308,7 @@ async function sync({ github, context, core, inputs, wait, report }) {
   const existing = await listWorkflows(github, repo, baseSha);
   const { data: open } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}`, base: defaultBranch, per_page: 1 });
   let pullRequest = open[0] ?? null;
-  const facts = repositoryFacts(github, core, repo, baseSha);
+  const facts = repositoryFacts(github, core, repo, { ref: baseSha, language: repository.language });
   const { enroll, settled } = inputs.autoEnroll
     ? await findEnrollments({ github, core, repo, inputs, root, source, existing, facts, pullRequest })
     : { enroll: new Set(), settled: new Map() };

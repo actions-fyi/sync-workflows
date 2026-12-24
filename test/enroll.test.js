@@ -65,6 +65,32 @@ test('only explicit conditions enroll, together with filePatterns where a templa
   assert.match(core.warnings[0], /unchecked\.yml can't be checked, so it isn't added/);
 });
 
+test("a language condition matches the repository's main language, and reads no custom properties", async (t) => {
+  const forLanguage = (list, ...values) => ({ repository_property: { [list]: [{ name: 'language', source: 'system', property_values: values }] } });
+  const source = sourceOf({
+    go: { filePatterns: ['^go\\.mod$'], conditions: forLanguage('include', 'Go') },
+    lower: { conditions: forLanguage('include', 'typescript', 'go') },
+    typescript: { conditions: forLanguage('include', 'TypeScript') },
+    'not-go': { conditions: forLanguage('exclude', 'Go') },
+    // A custom property of the same name is another one.
+    custom: { conditions: { repository_property: { include: [{ name: 'language', property_values: ['Go'] }] } } },
+  });
+  const files = { [`${W}/codeql.yml`]: 'v1\n', 'go.mod': '' };
+  const { core } = await run(t, { github: target({ files, language: 'Go' }), source });
+  assert.equal(core.outputs.added, '["go.yml","lower.yml"]');
+  assert.deepEqual(core.warnings, []);
+
+  // An empty repository has no language.
+  assert.equal((await run(t, { github: target({ files }), source })).core.outputs.added, '["not-go.yml"]');
+
+  delete source[`${T}/custom.yml`];
+  const github = target({ files, language: 'Go' });
+  await run(t, { github, source, SYNC_DASHBOARD: 'true' });
+  assert.equal(github.calls.some((call) => call.name === 'getPropertyValues'), false);
+  // Neither enrolled nor for this repository, so not shown.
+  assert.doesNotMatch(github.issues[0].body, /typescript\.yml/);
+});
+
 test('closing the pull request declines what it enrolls in, but not updates or other templates', async (t) => {
   const github = target({ properties: { charts: 'true' } });
   const templates = { helm: { conditions: forProperty('charts') }, docs: { conditions: forProperty('docs') } };

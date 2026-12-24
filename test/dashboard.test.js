@@ -263,7 +263,7 @@ test("conditions that can't be checked are a warning, and the template is shown 
     "The conditions of the template files.yml can't be checked, so the dashboard treats it as if it had none: conditions is not an object.",
     "The conditions of the template id.yml can't be checked, so the dashboard treats it as if it had none: only repository_name and repository_property can be checked, not repository_id.",
     "The conditions of the template loose.yml can't be checked, so the dashboard treats it as if it had none: repository_name needs an include list of patterns, and may have an exclude list.",
-    "The conditions of the template system.yml can't be checked, so the dashboard treats it as if it had none: only custom properties can be checked, not visibility, whose source is system.",
+    "The conditions of the template system.yml can't be checked, so the dashboard treats it as if it had none: only custom properties and the system property language can be checked, not visibility, whose source is system.",
   ]);
   const { body } = github.issues[0];
   for (const name of ['id', 'system', 'loose']) assert.match(row(body, `${name}.yml`), /\| Not enrolled \|$/);

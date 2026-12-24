@@ -174,7 +174,7 @@ function dashboardBody(report, inputs, { rootFiles = [], templateProperties = ne
       const state = stateOf(report, inputs, name, 'template');
       const adding = state.kind === 'adding';
       const enrolled = !adding && !['absent', 'excluded'].includes(state.kind);
-      const fit = enrolled || adding ? { applies: true } : relevance(properties, { rootFiles, repositoryName, customProperties });
+      const fit = enrolled || adding ? { applies: true } : relevance(properties, { rootFiles, repositoryName, customProperties, language: report.facts.language });
       const settled = state.kind === 'absent' ? report.settled.get(name) : undefined;
       const suggested = state.kind === 'absent' && !settled && fit.applies ? suggestion(fit) : null;
       const status = settled ? settledStatus(settled) : suggested ?? describeState(state, { pull, origin: 'template', inputs });
