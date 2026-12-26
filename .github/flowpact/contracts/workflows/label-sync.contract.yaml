@@ -14,5 +14,5 @@ interface:
   outputs: {}
 calls:
   - job: labels
-    uses: actions-fyi/shared-workflows/.github/workflows/_label-sync.yml@v12.4.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_label-sync.yml@v14.1.1
 consumers: []

@@ -15,5 +15,5 @@ interface:
   outputs: {}
 calls:
   - job: codeql
-    uses: actions-fyi/shared-workflows/.github/workflows/_codeql.yml@v12.4.0
+    uses: actions-fyi/shared-workflows/.github/workflows/_codeql.yml@v14.1.1
 consumers: []
