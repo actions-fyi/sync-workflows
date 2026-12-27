@@ -65,6 +65,20 @@ function readSourceFile(root, file) {
   return fs.readFileSync(full, 'utf8');
 }
 
+// The source's own list of the workflows it retired, from the file the `remove-file` input names: one
+// file name per line, where a # at the start of a line or after whitespace starts a comment.
+// Returns { names: string[], invalid: string[] }, invalid being the lines that aren't a workflow's
+// file name, or null when the source doesn't have the file.
+function readRetired(root, file) {
+  const content = readSourceFile(root, file);
+  if (content === null) return null;
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/).map((line) => line.replace(/(^|\s)#.*$/, '').trim()).filter(Boolean);
+  return {
+    names: lines.filter((line) => WORKFLOW_FILE.test(line)),
+    invalid: lines.filter((line) => !WORKFLOW_FILE.test(line)),
+  };
+}
+
 // What a workflow template's .properties.json says about it, for the dashboard: { name,
 // description, filePatterns, conditions }, each missing when the file doesn't give it. GitHub
 // matches filePatterns against the names of the files in a repository's root directory to suggest
@@ -119,4 +133,4 @@ function objectFormatOf(sha) {
   return sha.length === 64 ? 'sha256' : 'sha1';
 }
 
-module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf };
+module.exports = { WORKFLOWS, TEMPLATES, WORKFLOW_FILE, readSource, readSourceFile, readRetired, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf };

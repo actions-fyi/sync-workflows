@@ -10,6 +10,11 @@ const MERGE_METHODS = ['merge', 'squash', 'rebase'];
 
 class ConfigError extends Error {}
 
+// Whether this is a path inside a repository, as git writes it.
+function isRepositoryPath(file) {
+  return !/^\/|\\|(^|\/)\.{1,2}(\/|$)|\/\/|\/$|^\.git(\/|$)/.test(file);
+}
+
 function bool(env, key, fallback) {
   const value = (env[key] ?? '').trim().toLowerCase();
   if (value === '') return fallback;
@@ -42,10 +47,14 @@ function parseInputs(env) {
   for (const name of remove) {
     if (!WORKFLOW_FILE.test(name)) throw new ConfigError(`remove lists "${name}", which is not a .yml or .yaml file name.`);
   }
+  const removeFile = (env.SYNC_REMOVE_FILE ?? '').trim().replace(/^\.\//, '');
+  if (removeFile && !isRepositoryPath(removeFile)) {
+    throw new ConfigError(`remove-file is "${removeFile}", which is not a path of a file in the source.`);
+  }
   const files = new Set(list(env.SYNC_FILES).map((file) => file.replace(/^\.\//, '')));
   for (const file of files) {
-    // A path inside the repository, as git writes it. The workflow directories go by file name.
-    if (/^\/|\\|(^|\/)\.{1,2}(\/|$)|\/\/|\/$|^\.git(\/|$)/.test(file)) {
+    // The workflow directories go by file name.
+    if (!isRepositoryPath(file)) {
       throw new ConfigError(`files lists "${file}", which is not a path of a file in the repository.`);
     }
     if (/^(\.github\/workflows|workflow-templates)\//.test(file)) {
@@ -78,6 +87,7 @@ function parseInputs(env) {
     labels,
     exclude: new Set(list(env.SYNC_EXCLUDE)),
     remove,
+    removeFile,
     files,
     add: bool(env, 'SYNC_ADD', false),
     autoEnroll: bool(env, 'SYNC_AUTO_ENROLL', false),

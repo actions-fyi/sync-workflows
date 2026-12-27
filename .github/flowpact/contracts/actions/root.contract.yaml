@@ -83,6 +83,10 @@ interface:
       required: false
       default: ''
       description: Workflow file names the source has retired, separated by newlines or commas. A repository that still has one loses it in the sync pull request. A name the source still has is kept.
+    remove-file:
+      required: false
+      default: ''
+      description: The path of a text file in the source that lists more names for remove, e.g. .github/retired-workflows.txt, so the source keeps the list itself. One file name per line; a `#` at the start of a line or after a space starts a comment. A source without the file retires nothing. A line that isn't a .yml or .yaml file name is skipped with a warning.
     source-path:
       required: false
       default: .
@@ -140,7 +144,7 @@ consumers:
       - ignore-comments
       - ignore-versions
       - labels
-      - remove
+      - remove-file
       - source-path
       - source-repository
       - source-sha
