@@ -9,8 +9,6 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'
         - 'octo-sts/action@v1.1.1'
-    '.github/workflows/actions-lock-explain.yml': []
-    '.github/workflows/actions-lock-push.yml': []
     '.github/workflows/auto-label.yml': []
     '.github/workflows/claude.yml': []
     '.github/workflows/codeql.yml': []
