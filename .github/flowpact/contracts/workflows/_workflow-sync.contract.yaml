@@ -40,7 +40,7 @@ uses:
       ignore-comments: 'true'
       ignore-versions: 'true'
       labels: workflows
-      remove: ${{ env.RETIRED }}
+      remove-file: .github/retired-workflows.txt
       source-path: source
       source-repository: actions-fyi/.github
       source-sha: ${{ steps.source.outputs.commit }}

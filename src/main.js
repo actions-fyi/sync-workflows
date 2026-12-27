@@ -50,8 +50,11 @@
 // Enrolling: with `auto-enroll`, the target also gets the templates it lacks whose conditions match
 // it, each offered in one pull request only; see src/enroll.js.
 //
-// Retired workflows: a name in `remove` is a workflow the source used to offer and withdrew. A
-// target that still has it loses it in the same pull request. A name the source still has isn't
+// Retired workflows: a name in `remove` is a workflow the source used to offer and withdrew. With
+// `remove-file`, the source lists such names itself, in a file of its own, so retiring a workflow
+// is a change to the source alone. A line there that isn't a workflow's file name is a warning
+// rather than an error, so a typo in the source doesn't stop the sync of every repository. A
+// target that still has a retired workflow loses it in the same pull request. A name the source still has isn't
 // retired, so it is kept with a warning, whichever of the two is changed first. An excluded name
 // is never touched.
 //
@@ -89,7 +92,7 @@
 
 const path = require('node:path');
 const { ConfigError, parseInputs } = require('./inputs');
-const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
+const { WORKFLOWS, WORKFLOW_FILE, readSource, readSourceFile, readRetired, readTemplateProperties, needsDeployed, render, blobSha, objectFormatOf } = require('./source');
 const { commitMessage, pullRequestBody } = require('./describe');
 const { updateDashboard } = require('./dashboard');
 const { repositoryFacts } = require('./conditions');
@@ -393,10 +396,22 @@ async function sync({ github, context, core, inputs, wait, report }) {
     core.info(`${whitespaceOnly.join(', ')} differ from the source only in whitespace, and are left to the repository's formatter.`);
   }
   const removals = [];
-  for (const name of inputs.remove) {
+  // Each retired name, with where it is listed.
+  const retired = new Map([...inputs.remove].map((name) => [name, 'remove']));
+  if (inputs.removeFile) {
+    const listed = readRetired(root, inputs.removeFile);
+    if (listed === null) core.info(`The source has no ${inputs.removeFile}, so it lists no retired workflows.`);
+    for (const line of listed?.invalid ?? []) {
+      core.warning(`${inputs.removeFile} of the source lists "${line}", which is not a .yml or .yaml file name. Skipping it.`);
+    }
+    for (const name of listed?.names ?? []) {
+      if (!retired.has(name)) retired.set(name, inputs.removeFile);
+    }
+  }
+  for (const [name, list] of retired) {
     if (!existing.has(name) || inputs.exclude.has(name)) continue;
     if (source.has(name)) {
-      core.warning(`remove lists ${name}, but the source still has it. Keeping ${name}.`);
+      core.warning(`${list} lists ${name}, but the source still has it. Keeping ${name}.`);
       continue;
     }
     removals.push({ name, currentSha: existing.get(name) });

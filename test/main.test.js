@@ -387,6 +387,53 @@ test('remove only takes workflow file names', async (t) => {
   assert.deepEqual(writes(github), []);
 });
 
+const LIST = '.github/retired-workflows.txt';
+
+test('a workflow the source lists as retired is removed, along with those of remove', async (t) => {
+  const github = mockGithub({
+    files: { [`${W}/codeql.yml`]: 'same\n', [`${W}/one.yml`]: '1\n', [`${W}/two.yaml`]: '2\n', [`${W}/three.yml`]: '3\n', [`${W}/own.yml`]: 'own\n' },
+  });
+  const { result, core } = await run(t, {
+    github,
+    source: { [`${W}/codeql.yml`]: 'same\n', [LIST]: '# Retired: own.yml is not\r\n\r\none.yml\r\n  two.yaml # replaced\r\nnever-had.yml' },
+    SYNC_REMOVE: 'three.yml, one.yml',
+    SYNC_REMOVE_FILE: `./${LIST}`,
+  });
+  assert.equal(result, 'created');
+  assert.deepEqual(core.warnings, []);
+  assert.deepEqual(JSON.parse(core.outputs.removed).sort(), ['one.yml', 'three.yml', 'two.yaml']);
+  // The list itself isn't synced.
+  assert.deepEqual(github.filesAt('sync/workflows'), { [`${W}/codeql.yml`]: 'same\n', [`${W}/own.yml`]: 'own\n' });
+});
+
+test('a listed name the source still has, an excluded one and a line that is no file name are left alone', async (t) => {
+  const github = mockGithub({ files: { [`${W}/kept.yml`]: 'same\n', [`${W}/excluded.yml`]: 'x\n', [`${W}/actions.lock`]: 'lock\n' } });
+  const { result, core } = await run(t, {
+    github,
+    source: { [`${W}/kept.yml`]: 'same\n', [LIST]: 'kept.yml\nexcluded.yml\nactions.lock\n../README.md\n' },
+    SYNC_REMOVE_FILE: LIST,
+    SYNC_EXCLUDE: 'excluded.yml',
+  });
+  assert.equal(result, 'up-to-date');
+  assert.deepEqual(writes(github), []);
+  const warnings = core.warnings.join('\n');
+  assert.match(warnings, /retired-workflows\.txt lists kept\.yml, but the source still has it\. Keeping kept\.yml\./);
+  assert.match(warnings, /lists "actions\.lock", which is not a \.yml or \.yaml file name/);
+  assert.match(warnings, /lists "\.\.\/README\.md", which is not/);
+});
+
+test('a source without the list retires nothing, and a list outside the source is refused', async (t) => {
+  const github = mockGithub({ files: { [`${W}/codeql.yml`]: 'same\n', [`${W}/own.yml`]: 'own\n' } });
+  const source = { [`${W}/codeql.yml`]: 'same\n' };
+  const missing = await run(t, { github, source, SYNC_REMOVE_FILE: LIST });
+  assert.equal(missing.result, 'up-to-date');
+  assert.deepEqual(missing.core.warnings, []);
+  const outside = await run(t, { github, source, SYNC_REMOVE_FILE: '../list.txt' });
+  assert.equal(outside.result, 'error');
+  assert.match(outside.core.failed[0], /remove-file is "\.\.\/list\.txt", which is not a path of a file in the source/);
+  assert.deepEqual(writes(github), []);
+});
+
 const caller = (ref, extra = '') => `jobs:\n  zizmor:\n    uses: acme/shared/.github/workflows/_zizmor.yml@${ref}\n${extra}`;
 
 test('a copy that differs only in versions opens no pull request with ignore-versions', async (t) => {
