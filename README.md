@@ -28,9 +28,11 @@ The rules:
 - A path in `files` is another file of the source, such as `.github/egress-firewall.yaml`. It is
   copied as it is to the same path, updated where the repository has it and, with `add`, added
   where it doesn't. A path the source doesn't have is skipped with a warning.
-- A workflow is removed only when `remove` names it and the source no longer has it. That is how
+- A workflow is removed only when it is named as retired and the source no longer has it. That is how
   a workflow the source retired leaves the repositories that still have a copy. A name the source
-  still has is kept, with a warning, and an excluded name is never touched.
+  still has is kept, with a warning, and an excluded name is never touched. The names come from
+  `remove`, from a list the source keeps itself, whose path is `remove-file`, or from both; see
+  [Retiring a workflow](#retiring-a-workflow).
 - A name in both source directories is taken from `.github/workflows`, with a warning.
 - `$protected-branches`, `$cron-daily` and `$cron-weekly` have no single right value: GitHub
   fills them from branch protection and with a random time when the workflow is added. The values
@@ -103,6 +105,23 @@ removals on top of the default branch and points its branch, `sync/workflows`, a
 The commit and the pull request are titled `ci: sync workflows from <source>`. The description
 links the source commit, lists each file with the file it came from and its changed line
 counts, marks the new ones, shows each diff, and names the retired workflows it removes.
+
+## Retiring a workflow
+
+Deleting a workflow from the source doesn't delete the copies: the sync can't tell a workflow the
+source withdrew from one that only the repository ever had. So the source says which ones it
+withdrew, in a text file that `remove-file` points to, such as `.github/retired-workflows.txt`:
+
+```text
+# One file name per line. A # starts a comment.
+old-lint.yml
+old-release.yml # replaced by release.yml
+```
+
+To retire a workflow, delete it from the source and add its name to the list, in either order: a name
+the source still has is kept. Leave the name there until no repository has a copy anymore. A line
+that isn't a `.yml` or `.yaml` file name is skipped with a warning, and a source without the file
+retires nothing. The checkout of the source has to include the file.
 
 ## Enrolling
 
@@ -235,6 +254,7 @@ The token needs contents, pull requests and workflows write on the repository, a
 | `add` | `false` | Also add the workflows of the source's `.github/workflows`, and the `files`, the repository lacks. |
 | `auto-enroll` | `false` | Also add, once, the workflow templates whose `conditions` match the repository; see [Enrolling](#enrolling). |
 | `remove` | | File names the source retired, removed where a copy is left. |
+| `remove-file` | | The path of a file in the source that lists more of them; see [Retiring a workflow](#retiring-a-workflow). |
 | `ignore-versions` | `false` | Open no pull request for differences only in the versions the copies reference. |
 | `ignore-comments` | `false` | Open no pull request for differences only in the YAML comments of the copies. |
 | `ignore-whitespace` | `true` | Leave copies that differ only in whitespace, not indentation. |
@@ -290,6 +310,7 @@ on:
       - workflow-templates/*.yml
       - workflow-templates/*.yaml
       - .github/egress-firewall.yaml
+      - .github/retired-workflows.txt
 permissions: {}
 jobs:
   workflows:
@@ -323,7 +344,7 @@ it:
 - syncs `.github/egress-firewall.yaml`, the egress firewall's policy that the workflows run
   under, and adds it where it is missing. Where the repository's custom property `firewall` is
   `true`, its copy has `mode: enforce` instead of the source's `mode: log`;
-- removes the workflows the source has retired, which its `RETIRED` list names;
+- removes the workflows the source has retired, which its `.github/retired-workflows.txt` lists;
 - keeps the dashboard issue, unless the repository's `WORKFLOW_SYNC_DASHBOARD` variable is
   `false`. It is written with a token of its own, so a dashboard that can't get one only warns.
   It carries the `maintenance` label and the `Dashboard` issue type, where the repository and the
@@ -335,7 +356,7 @@ or newlines.
 
 **`_workflow-sync-dispatch.yml`** sends the `workflow-sync` event to the org's repositories, so a change to
 the source doesn't wait for their daily run. Only the source runs it: on a push to its `main` that
-changes a workflow, a workflow template or the firewall policy. In every other repository a push that changes a
+changes a workflow, a workflow template, the firewall policy or the list of retired workflows. In every other repository a push that changes a
 workflow starts the run, and the dispatch job skips. The workflows job syncs on it only when the
 push merged a sync pull request, recognized by its title in the head commit's message, which a
 squash, a rebase and a merge commit all keep, or when its head commit added or removed a workflow,

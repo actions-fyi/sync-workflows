@@ -15,7 +15,7 @@ name: Sync
 # What the workflows job does:
 # - Checks out .github/workflows and workflow-templates of actions-fyi/.github, the source. The
 #   sparse checkout is in cone mode, which also brings the files directly in .github, the egress
-#   firewall's policy among them.
+#   firewall's policy and the list of retired workflows among them.
 # - Runs this repository's action, which compares the repository's workflows with the source's
 #   by file name. Only .yml and .yaml files are synced: a workflow only the repository has is
 #   never touched, and actions.lock is never synced. A name in both source directories is taken
@@ -42,9 +42,11 @@ name: Sync
 #   repository from the same releases, so syncing them alone would open a second pull request for
 #   the same change. A pull request due for anything else brings every copy up to the source,
 #   versions included.
-# - Removes the workflows the source has retired, which RETIRED below lists, from a repository
-#   that still has one, in the same pull request. Without that, a copy of a withdrawn workflow
-#   would stay, and keep running, forever: nothing else ever deletes it.
+# - Removes the workflows the source has retired from a repository that still has one, in the same
+#   pull request. Without that, a copy of a withdrawn workflow would stay, and keep running,
+#   forever: nothing else ever deletes it. The source lists them in .github/retired-workflows.txt,
+#   so retiring a workflow takes no release of this repository. A name the source still has is kept,
+#   and a source without the list retires nothing.
 # - When a copy differs, the action opens one pull request, or overwrites the branch of the one
 #   that is still open. Nothing is pushed to the default branch, so the repository's own checks
 #   run on the change, and the Actions Lock app updates actions.lock on the pull request.
@@ -107,18 +109,6 @@ on:
         default: false
 
 permissions: {}
-
-env:
-  # Workflows that actions-fyi/.github used to offer and withdrew. Add a name here when a workflow
-  # leaves the source; a name the source still has is kept, so the order of the two doesn't matter.
-  # - workflow-sync-dispatch.yml: the dispatch is a job of workflow-sync.yml now. As a workflow of
-  #   its own it was copied to every repository, where it can't get its token and fails.
-  # - actions-lock-push.yml, actions-lock-explain.yml: the Actions Lock app checks and fixes the
-  #   lockfile, so the shared workflows that these two call are going away.
-  RETIRED: |
-    actions-lock-explain.yml
-    actions-lock-push.yml
-    workflow-sync-dispatch.yml
 
 defaults:
   run:
@@ -215,7 +205,7 @@ jobs:
           source-sha: ${{ steps.source.outputs.commit }}
           github-token: ${{ steps.sts.outputs.token }}
           exclude: ${{ format('{0},{1}', vars.WORKFLOW_SYNC_EXCLUDE, github.repository == 'actions-fyi/sync-workflows' && 'workflow-sync.yml' || '') }}
-          remove: ${{ env.RETIRED }}
+          remove-file: .github/retired-workflows.txt
           files: .github/egress-firewall.yaml
           add: true
           auto-enroll: true

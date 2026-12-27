@@ -19,8 +19,8 @@ branding:
 # how the egress firewall's policy follows the source too. Nothing is added unless the add input
 # is set; then the repository also gets the workflows of the source's .github/workflows, and the
 # files, that it lacks. With auto-enroll, it is also offered, once each, the workflow templates whose
-# conditions match it; see src/enroll.js. A workflow is removed only when the remove input names it
-# and the source no longer has it: that is how a workflow the source retired leaves the repositories
+# conditions match it; see src/enroll.js. A workflow is removed only when the remove input, or the
+# source's own list that remove-file points to, names it and the source no longer has it: that is how a workflow the source retired leaves the repositories
 # that still have a copy.
 #
 # With auto-merge, the sync pull request also gets GitHub's auto-merge, so it merges itself once
@@ -107,6 +107,14 @@ inputs:
     description: >-
       Workflow file names the source has retired, separated by newlines or commas. A repository
       that still has one loses it in the sync pull request. A name the source still has is kept.
+    required: false
+    default: ""
+  remove-file:
+    description: >-
+      The path of a text file in the source that lists more names for remove, e.g.
+      .github/retired-workflows.txt, so the source keeps the list itself. One file name per line; a
+      `#` at the start of a line or after a space starts a comment. A source without the file
+      retires nothing. A line that isn't a .yml or .yaml file name is skipped with a warning.
     required: false
     default: ""
   ignore-versions:
@@ -230,6 +238,7 @@ runs:
         SYNC_LABELS: ${{ inputs.labels }}
         SYNC_EXCLUDE: ${{ inputs.exclude }}
         SYNC_REMOVE: ${{ inputs.remove }}
+        SYNC_REMOVE_FILE: ${{ inputs.remove-file }}
         SYNC_FILES: ${{ inputs.files }}
         SYNC_ADD: ${{ inputs.add }}
         SYNC_AUTO_ENROLL: ${{ inputs.auto-enroll }}
