@@ -102,7 +102,7 @@ function parseInputs(env) {
     dashboardLabels,
     dashboardType,
     workspace: env.GITHUB_WORKSPACE || process.cwd(),
-    serverUrl: (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/+$/, ''),
+    serverUrl: (env.GITHUB_SERVER_URL || 'https://github.com').replace(/\/$/, ''),
     runId: env.GITHUB_RUN_ID || '',
   };
 }
